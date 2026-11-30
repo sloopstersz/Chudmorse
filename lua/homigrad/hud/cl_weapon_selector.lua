@@ -299,10 +299,20 @@ local function DrawContents(g, e, activeWep)
     local wep = e.wep
     local a, pad, open = g.a, g.pad, g.open
 
-    -- icon always sits in the small box
+    -- icon always sits in the small box, full size
     local iw, ih = g.sw * ICON_SCALE, g.sh * ICON_SCALE
     local swing = math.sin(CurTime() * 1.5) * 6 * open
     DrawIcon(wep, g.ax - iw * 0.5, g.sy + (g.sh - ih) * 0.5, iw, ih, a, swing)
+
+    -- while the box is small, its name sits on a dark band along the bottom (over the icon)
+    local closed = 1 - open
+    if closed > 0.02 then
+        local bandH = draw.GetFontHeight("ChudWS_Tiny") + U(4)
+        local edge = U(2)
+        surface.SetDrawColor(0, 0, 0, 150 * (a / 255) * closed)
+        surface.DrawRect(g.sx + edge, g.sy + g.sh - edge - bandH, g.sw - edge * 2, bandH)
+        Text(FitName(WS.GetPrintName(wep), "ChudWS_Tiny", g.sw - pad), "ChudWS_Tiny", g.ax, g.sy + g.sh - edge - bandH * 0.5, C.text, a * closed, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+    end
 
     if open <= 0.02 then return end
     local oa = a * open
@@ -344,8 +354,6 @@ end
 
 local function DrawSlot(g, list, items, s, activeWep, nextE)
     local m = #items
-    -- nothing left ahead in this slot: preview the next weapon instead
-    if nextE and s >= m - 1 - 0.001 then DrawNextStrip(g, nextE) end
     if m == 1 then
         DrawBody(g)
         DrawContents(g, list[items[1]], activeWep)
@@ -356,8 +364,12 @@ local function DrawSlot(g, list, items, s, activeWep, nextE)
     local layers, leaving = {}, nil
 
     -- only the weapons still ahead in this slot are stacked; ones you've scrolled past are gone
+    -- a side box isn't being scrolled through: every weapon in it stays in the folder,
+    -- the one you'd land on in front and the rest tucked under it
+    local side = g.open < 0.5
+
     for p = 0, m - 1 do
-        local d = p - s
+        local d = side and math.abs(p - s) or p - s
         local e = list[items[p + 1]]
 
         if d >= 0 then
@@ -371,8 +383,13 @@ local function DrawSlot(g, list, items, s, activeWep, nextE)
 
     table.sort(layers, function(a, b) return a.d > b.d end)
 
+    -- big (selected) card: the rest of the slot stacks above it.
+    -- small side box: the rest hangs underneath it like tabs in a folder.
+    -- (slides between the two as the box opens/closes)
+    local dir = 1 - 2 * g.open -- +1 = below, -1 = above
+
     for _, L in ipairs(layers) do
-        local c = ShiftGeo(g, -L.d * g.stripH, L.alpha)
+        local c = ShiftGeo(g, L.d * g.stripH * dir, L.alpha)
         local frontness = math.Clamp(1 - L.d * 2, 0, 1)
         c.back = frontness < 0.5
         c.open = g.open * (0.6 + 0.4 * frontness)
@@ -383,10 +400,11 @@ local function DrawSlot(g, list, items, s, activeWep, nextE)
         if frontness < 1 then
             local la = c.a * (1 - frontness)
             local font = g.open > 0.5 and "ChudWS_Small" or "ChudWS_Tiny"
-            Text(FitName(WS.GetPrintName(L.e.wep), font, g.w - g.pad), font, g.ax, c.y + g.stripH * 0.5, C.dim, la, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+            local ty = dir > 0 and (c.y + c.h - g.stripH * 0.5) or (c.y + g.stripH * 0.5)
+            Text(FitName(WS.GetPrintName(L.e.wep), font, g.w - g.pad), font, g.ax, ty, C.dim, la, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
         end
         if frontness > 0 then
-            local cc = ShiftGeo(g, -L.d * g.stripH, L.alpha * frontness)
+            local cc = ShiftGeo(g, L.d * g.stripH * dir, L.alpha * frontness)
             DrawContents(cc, L.e, activeWep)
         end
     end
@@ -456,7 +474,7 @@ function WS.WeaponSelectorDraw(ply)
 
     -- dock to the top: the selected slot's whole deck fits under TOP_MARGIN
     local bigH = H * CARD_H
-    local deckH = math.max(math.min(math.max(m - 1 - selPos, 0), STACK_MAX), #groups > 1 and 1 or 0) * bigH * STACK_BIG
+    local deckH = math.min(math.max(m - 1 - selPos, 0), STACK_MAX) * bigH * STACK_BIG
     local wantBase = H * TOP_MARGIN + deckH + bigH
     WS.BaseY = WS.BaseY and Lerp(math.min(ft * 12, 1), WS.BaseY, wantBase) or wantBase
     local baseY = WS.BaseY + (1 - appear) * -H * 0.03
@@ -474,13 +492,15 @@ function WS.WeaponSelectorDraw(ply)
             -- front weapon: the selected one (animated flip), else the equipped one, else the first
             local items = grp.items
             local s
+            -- side slots: the weapon you'd land on scrolling into it is in front (big), the rest
+            -- stack above it (small). Scrolling forward enters a slot at its first weapon,
+            -- scrolling back enters the previous slot at its last weapon.
             if gi == selGroup then
                 s = WS.StackPos
+            elseif G > 2 and gi == Wrap(selGroup - 1, G) then
+                s = #items - 1
             else
                 s = 0
-                for p, idx in ipairs(items) do
-                    if idx == activeIdx then s = p - 1 end
-                end
             end
 
             local nextE

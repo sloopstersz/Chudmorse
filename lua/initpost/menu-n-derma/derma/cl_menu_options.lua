@@ -129,14 +129,14 @@ hg.settings:AddOpt("Gameplay","hg_nojogging", "Disable jogging")
 CreateClientConVar("rem_summary_classic", "1", true, false, "1 = classic 3-card MVP round summary with music, 0 = single MVP with personal stats", 0, 1)
 hg.settings.help = hg.settings.help or {}
 hg.settings.help["rem_summary_classic"] = "On = old 3-card MVP round summary with music. Off = new MVP + your stats."
-hg.settings:AddOpt("Gameplay","rem_summary_classic", "Remorse Old Round Summary", nil, nil, "bool")
+hg.settings:AddOpt("UI","rem_summary_classic", "Remorse Old Round Summary", nil, nil, "bool")
 -- Old card weapon selector vs the Chudmorse arc one (cl_weapon_selector.lua reads this convar).
 CreateClientConVar("hg_weaponselector_classic", "0", true, false, "Use the old card weapon selector instead of the arc", 0, 1)
 hg.settings.help["hg_weaponselector_classic"] = "On = old card weapon selector. Off = new arc weapon selector."
-hg.settings:AddOpt("Gameplay","hg_weaponselector_classic", "Classic weapon selector", nil, nil, "bool")
+hg.settings:AddOpt("UI","hg_weaponselector_classic", "Classic weapon selector", nil, nil, "bool")
 CreateClientConVar("hg_weaponselector_reverse", "0", true, false, "Reverse which way the arc weapon selector rolls", 0, 1)
 hg.settings.help["hg_weaponselector_reverse"] = "Flip which way the weapon arc rolls when you scroll."
-hg.settings:AddOpt("Gameplay","hg_weaponselector_reverse", "Reverse weapon selector scroll", nil, nil, "bool")
+hg.settings:AddOpt("UI","hg_weaponselector_reverse", "Reverse weapon selector scroll", nil, nil, "bool")
 if not game.IsDedicated() then
 	hg.settings:AddOpt("Serverside gameplay","hg_toughnpcs", "Tough npcs")
 	hg.settings:AddOpt("Serverside gameplay","hg_thirdperson", "Thirdperson (WIP)")
@@ -417,6 +417,12 @@ local info_social_links = {
         subtitle = "A Popular Z-City Content Creator's Community.",
         url = "https://discord.gg/SzTQAMeqa4",
         icon = Material("vgui/farten.png", "smooth")
+    },
+    {
+        title = "Z-Evil",
+        subtitle = "A more Arcady version of Z-City.",
+        url = "https://discord.gg/7n433www45",
+        icon = Material("vgui/zevil.png", "smooth")
     }
 }
 local info_social_icon_size = MenuUnit(24)

@@ -1339,7 +1339,6 @@ function PANEL:PostInit()
                 for k,v in SortedPairs(models) do
                     if not (APmodule.IsVIPModel and APmodule.IsVIPModel(k)) then continue end
                     if APmodule.CanUseModel and not APmodule.CanUseModel(lply, k) then continue end -- someone else's personal model
-                    if v.vipCustom and not util.IsValidModel(v.mdl) then continue end -- content not installed
                     shown = shown + 1
                     UI.SelectorRow(scroll, k, function() return main.AppearanceTable.AModel==k end, function()
                         main.AppearanceTable.AModel = k

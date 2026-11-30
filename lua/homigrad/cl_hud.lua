@@ -422,6 +422,17 @@ local function DrawModernRadialCenterText(text, x, y, maxWidth, color)
 	cam.PopModelMatrix()
 end
 
+-- One broken radialOptions hook (an addon, a mode, a weapon) used to stop the whole wheel from
+-- opening. Each option now runs on its own; a failing one is skipped and reported once.
+local radialErrored = {}
+local function SafeRadialOption(name, func)
+	local ok, err = pcall(func)
+	if not ok and not radialErrored[name] then
+		radialErrored[name] = true
+		ErrorNoHalt("[radial menu] option '" .. tostring(name) .. "' failed and was skipped: " .. tostring(err) .. "\n")
+	end
+end
+
 local function CreateRadialMenu(options_arg, bAutoClose)
 	local sizeX, sizeY = ScrW(), ScrH()
 	hg.radialOptions = {}
@@ -429,8 +440,8 @@ local function CreateRadialMenu(options_arg, bAutoClose)
 	
 	if !options_arg then
 		local functions = hook.GetTable()["radialOptions"]
-		for i, func in SortedPairs(functions) do
-			func()
+		for i, func in SortedPairs(functions or {}) do
+			SafeRadialOption(i, func)
 		end
 	end
 
@@ -477,9 +488,8 @@ local function CreateRadialMenu(options_arg, bAutoClose)
 			table.Empty(hg.radialOptions)
 			local functions = hook.GetTable()["radialOptions"]
 			
-			for i, func in SortedPairs(functions) do
-				//if i == "zmeyka_test" then continue end
-				func()
+			for i, func in SortedPairs(functions or {}) do
+				SafeRadialOption(i, func)
 			end
 		end
 	end
