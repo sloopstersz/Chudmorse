@@ -177,6 +177,12 @@ function GM:PlayerSelectSpawn(ply, transition)
 end
 
 local function PlayerSelectSpawn(ply, transition)
+	if CurrentRound().PlaceAtSpawn then
+		CurrentRound():PlaceAtSpawn(ply)
+
+		return
+	end
+
 	if CurrentRound().randomSpawns then
 		local randSpawn = zb:GetRandomSpawn()
 		ply:SetPos(randSpawn)
@@ -468,58 +474,7 @@ function hg.UpdateRoundTime(time, time2, time3)
 	net.Broadcast()
 end
 
-local function getspawnpos()
-    local tab = {}
-    local tbl = ents.FindByClass("info_player_start")
-    for k, v in pairs(tbl) do
-        if not v:HasSpawnFlags(1) then continue end
-        tab[#tab + 1] = v:GetPos()
-    end
-    return tab[1] or tbl[1]:GetPos()
-end
-
-local maps = {}
-
-hook.Add("PostCleanupMap","changelevel_generate",function()
-	if CurrentRound().name != "coop" then return end
-	local player_pos = getspawnpos()
-    local dist = 0
-    local map
-    
-    local maps = {}
-    for i, map in pairs(ents.FindByClass("trigger_changelevel")) do
-        local min, max = map:WorldSpaceAABB()
-        local tdmlPos = max - ((max - min) / 2)
-
-        maps[map] = tdmlPos
-    end
-    
-    for ent, pos in pairs(maps) do
-		if ent.map == game.GetMap() then continue end
-        local dist2 = pos:Distance(player_pos)
-        --print(dist,dist2,ent.map,pos,player_pos)
-        if dist2 > dist then
-            dist = dist2
-            map = ent
-        end
-    end--выбираем самый дальний ченджлевел
-
-    if not IsValid(map) then map = select(2, table.Random(maps)) end
-    
-    print("Next map is: "..map.map)
-
-    local min, max = map:WorldSpaceAABB()
-    local tdmlPos = max - ((max - min) / 2)
-    local tdml = ents.Create("coop_mapend")
-    tdml:SetPos(tdmlPos)
-	tdml:SetAngles(map:GetAngles())
-    tdml.min = min
-    tdml.max = max
-    tdml.map = map.map
-    tdml:Spawn()
-    tdml:Activate()
-	--map:Remove()
-end)
+-- CO-OP map exits are created by libraries/sv_coop_campaign.lua (zb.CoopCampaign.CreateMapEnds).
 
 function GM:EntityKeyValue( ent, key, value )
 

@@ -215,7 +215,9 @@ end
 
 function CLASS.On(self, data)
     if CLIENT then return end
-    
+
+    local bNoEquipment
+    local bCitizen = type(data) == "table" and data.bCitizen
     
     if type(data) == "table" then
         bNoEquipment = data.bNoEquipment
@@ -275,9 +277,21 @@ function CLASS.On(self, data)
         self:SetPlayerColor(Color(0, 60, 10):ToVector())
         self:SetNetVar("Accessories", "")
         self:SetSubMaterial()
-        local slots = self:GetSubMaterialSlots()
-        for k,v in ipairs(slots) do
-            self:SetSubMaterial(v, ThatPlyIsFemale(self) and "models/humans/female/group02/citizen_sheet" or "models/humans/male/group02/citizen_sheet")
+        if bCitizen then
+            -- City 17 uniform: plain citizen model with the same face number, blue citizen sheet.
+            local sex, number = string.match(string.lower(tostring(Appearance.AModel or "")), "^(f?e?male) (%d%d)$")
+            local mdl = sex and ("models/player/group01/" .. sex .. "_" .. number .. ".mdl")
+            if not SubMaterials[mdl or ""] then
+                sex = ThatPlyIsFemale(self) and "female" or "male"
+                mdl = "models/player/group01/" .. sex .. "_0" .. math.random(1, sex == "female" and 6 or 9) .. ".mdl"
+            end
+            self:SetModel(mdl)
+            self:SetSubMaterial(SubMaterials[mdl], "models/humans/" .. sex .. "/group01/citizen_sheet")
+        else
+            local slots = self:GetSubMaterialSlots()
+            for k,v in ipairs(slots) do
+                self:SetSubMaterial(v, ThatPlyIsFemale(self) and "models/humans/female/group02/citizen_sheet" or "models/humans/male/group02/citizen_sheet")
+            end
         end
         self.CurAppearance = Appearance
     end
@@ -286,7 +300,7 @@ function CLASS.On(self, data)
         if table.HasValue(rebels,v:GetClass()) then
             v:AddEntityRelationship( self, D_LI, 0 )
             v:ClearEnemyMemory()
-        elseif table.HasValue(combines,v:GetClass()) then
+        elseif not bCitizen and table.HasValue(combines,v:GetClass()) then -- citizens are left to the map's own rules
             v:AddEntityRelationship( self, D_HT, 99 )
             v:ClearEnemyMemory()
         end
@@ -300,7 +314,7 @@ function CLASS.On(self, data)
                 ent:AddEntityRelationship( self, D_LI, 0 )
             end
 
-            if table.HasValue(combines,ent:GetClass()) then
+            if not bCitizen and table.HasValue(combines,ent:GetClass()) then
                 ent:AddEntityRelationship( self, D_HT, 99 )
             end
         end

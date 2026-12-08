@@ -105,6 +105,11 @@ local function ForceApplyAppearance(ply, tbl, noModelChange)
 
     tbl.AAttachmentColors = tbl.AAttachmentColors or {}
     local accessoriesOnly = shouldUseAccessoriesOnly(ply)
+    -- Gordon wears nothing of the player's own. Their hats and gloves used to arrive a moment after he was dressed.
+    if accessoriesOnly and ply.PlayerClassName == "Gordon" then
+        tbl = table.Copy(tbl)
+        tbl.AAttachments, tbl.ABodygroups = {}, {}
+    end
 
     local tMdl = APmodule.PlayerModels[1][tbl.AModel] or APmodule.PlayerModels[2][tbl.AModel] or tbl.AModel
     local mdl = istable(tMdl) and tMdl.mdl or tMdl
@@ -188,7 +193,7 @@ local function ForceApplyAppearance(ply, tbl, noModelChange)
 end
 
 local function SyncAppearanceColor(ply)
-    if not IsValid(ply) then return end
+    if not IsValid(ply) or ply.PlayerClassName == "Gordon" then return end
 
     local appearance = ply.CurAppearance
     if not appearance or not appearance.AColor then return end

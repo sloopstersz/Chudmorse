@@ -119,11 +119,16 @@ local function hasNewThoughts(org)
 	return org.isPly and IsValid(org.owner) and org.owner:GetInfoNum("hg_newthoughts", 0) > 0
 end
 
+-- CO-OP Combine lose limbs at the same point as players.
+local function likePlayer(org)
+	return org.isPly or (hg.NPCOrganism ~= nil and hg.NPCOrganism.Uses(org.owner))
+end
+
 local function legs(org, bone, dmg, dmgInfo, key, segment, boneindex, dir, hit, ricochet)
 	dmg = dmg * (ZZLimbDamageMultiplier and ZZLimbDamageMultiplier(org.owner) or 1)
 	local oldDmg = org[key]
 	local dmg = dmg * 4
-	local amputateThreshold = org.isPly and player_crush_amputation_threshold or 4
+	local amputateThreshold = likePlayer(org) and player_crush_amputation_threshold or 4
 
 	if dmgInfo:IsDamageType(DMG_CRUSH) and dmg > amputateThreshold and !org[key.."amputated"] then
 		hg.organism.AmputateLimb(org, key)
@@ -192,7 +197,7 @@ local function arms(org, bone, dmg, dmgInfo, key, segment, boneindex, dir, hit, 
 	dmg = dmg * (ZZLimbDamageMultiplier and ZZLimbDamageMultiplier(org.owner) or 1)
 	local oldDmg = org[key]
 	local dmg = dmg * 4
-	local amputateThreshold = org.isPly and player_crush_amputation_threshold or 4
+	local amputateThreshold = likePlayer(org) and player_crush_amputation_threshold or 4
 	
 	if dmgInfo:IsDamageType(DMG_CRUSH) and dmg > amputateThreshold and !org[key.."amputated"] then
 		hg.organism.AmputateLimb(org, key)

@@ -592,6 +592,7 @@ hook.Add("Org Think", "Main", function(owner, org, timeValue)
 	end
 
 	local isPly = owner:IsPlayer()
+	local likePly = isPly or (hg.NPCOrganism ~= nil and hg.NPCOrganism.Uses(owner)) -- CO-OP Combine
 	local alive = owner:Alive()
 	if isPly and not alive then return end
 	local curTime = CurTime()
@@ -618,7 +619,7 @@ hook.Add("Org Think", "Main", function(owner, org, timeValue)
 	org.incapacitated = false
 	org.critical = false
 
-	if isPly then
+	if likePly then
 		module.stamina[2](owner, org, timeValue)
 	end
 
@@ -638,7 +639,7 @@ hook.Add("Org Think", "Main", function(owner, org, timeValue)
 		org.blindness = 0
 	end
 
-	if isPly then
+	if likePly then
 		module.liver[2](owner, org, timeValue)
 	end
 
@@ -646,7 +647,7 @@ hook.Add("Org Think", "Main", function(owner, org, timeValue)
 	module.blood[2](owner, org, timeValue)
 
 	module.pain[2](owner, org, timeValue)
-	if isPly then
+	if likePly then
 		module.metabolism[2](owner, org, timeValue)
 		module.random_events[2](owner, org, timeValue)
 	end
@@ -928,7 +929,9 @@ hook.Add("Org Think", "Main", function(owner, org, timeValue)
 	org.otrub = org.needotrub
 	org.fake = org.needfake
 	
-	if org.needfake and owner:IsNPC() then
+	if owner:IsNPC() and hg.NPCOrganism and hg.NPCOrganism.Uses(owner) then
+		hg.NPCOrganism.Think(owner, org, timeValue)
+	elseif org.needfake and owner:IsNPC() then
 		local dmgInfo = DamageInfo()
 		dmgInfo:SetDamage(10000)
 		dmgInfo:SetAttacker(owner)

@@ -1183,6 +1183,7 @@ local TrackedEntsHalfLife = {
 	["weapon_smg1"]={"weapon_mp7"},
 	["weapon_slam"]={"weapon_hg_slam"},
 	["weapon_rpg"]={"weapon_hg_rpg"},
+	["weapon_alyxgun"]={"weapon_pl15"},
 	["item_ammo_357"]={"ent_ammo_.357magnum"},
 	["item_ammo_357_large"]={"ent_ammo_.357magnum"},
 	["item_ammo_pistol"]={"ent_ammo_9x19mmparabellum"},
@@ -1239,6 +1240,7 @@ end
 local TrackedEntsNpc = table.Copy(TrackedEnts)
 
 TrackedEntsNpc["weapon_ar2"] = {"weapon_osipr"}
+TrackedEntsNpc["weapon_alyxgun"] = {"weapon_pl15"}
 TrackedEntsNpc["weapon_crowbar"] = {"weapon_bat"}
 TrackedEntsNpc["weapon_stunstick"] = {"weapon_hg_stunstick"}
 TrackedEntsNpc["weapon_shotgun"] = {"weapon_spas12"}
@@ -1312,6 +1314,7 @@ hook.Add( "OnEntityCreated", "ReplaceEnt", function( ent )
 		Replacment.IsSpawned = true
 		Replacment.init = true
 		Replacment:SetCollisionGroup(COLLISION_GROUP_WEAPON)
+		hook.Run("ZB_EntReplaced", ent, Replacment)
 
 		local phys = Replacment:GetPhysicsObject()
 		if IsValid(phys) then
@@ -1544,7 +1547,7 @@ function entMeta:SDOIsDoor()
 end
 
 hook.Add( "AcceptInput", "StealthOpenDoors", function( ent, inp, act, ply, val )
-	if inp == "Use" and ent:SDOIsDoor() then
+	if inp == "Use" and ent:SDOIsDoor() and IsValid(ply) and ply:IsPlayer() then -- NPCs and map logic use doors too
 		local func = ((ply:KeyDown( IN_SPEED ) and "FastOpenDoor") or ( ply:KeyDown( IN_WALK ) and "StealthOpenDoor") or "NormalOpenDoor")
 		ent[func](ent,ply)
 		if ent:GetInternalVariable( "slavename" ) then
@@ -1835,18 +1838,16 @@ hook.Add("OnEntityCreated", "FunnySimfphys", function(ent)
 	if IsValid(ent) and ent:GetClass() == "prop_vehicle_jeep" then
 		timer.Simple(1, function()
 			if !IsValid(ent) then return end
+			-- The story refers to the buggy by name, so CO-OP keeps the real one.
+			if CurrentRound and CurrentRound().name == "coop" then return end
 			local pos, ang = ent:GetPos(), ent:GetAngles()
 			pos = pos + vector_up * 10
 
-			if CurrentRound and CurrentRound().name == "coop" then
-				simfphys.SpawnVehicleSimple( "sim_fphys_jeep", pos, ang)
-			else
-				local glide = ents.Create("gtav_blazer")
-				glide:SetPos(pos)
-				ang:RotateAroundAxis(ang:Up(), 90)
-				glide:SetAngles(ang)
-				glide:Spawn()
-			end
+			local glide = ents.Create("gtav_blazer")
+			glide:SetPos(pos)
+			ang:RotateAroundAxis(ang:Up(), 90)
+			glide:SetAngles(ang)
+			glide:Spawn()
 
 			SafeRemoveEntity(ent)
 		end)

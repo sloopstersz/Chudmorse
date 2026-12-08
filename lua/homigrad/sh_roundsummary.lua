@@ -744,6 +744,9 @@ if SERVER then
 			if award.key == "mvp" or award.key == "dm_winner" then hook.Run("ChudAchievementMVP", award.ply) end
 		end
 
+		-- CO-OP has no scoreboard, and neither has the waiting round before it.
+		if CurrentRound().name == "coop" or zb.nextround == "coop" then return end
+
 		if zb.nextround ~= "coop" then
 			local want = CurTime() + math.max(SUMMARY_POST_ROUND, CurrentRound().end_time or 5)
 			zb.END_TIME = math.max(zb.END_TIME or 0, want)

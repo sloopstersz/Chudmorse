@@ -40,10 +40,6 @@ end)
 
 hook.Add("HUDWeaponPickedUp", "HidePickedStuff", function(wep)
 	--if not IsValid(lply) or not lply:Alive() then return end
-	if IsValid(lply) and lply.PlayerClassName and lply.PlayerClassName == "Gordon" then
-		return
-	end
-
 	--[[if not IsValid(wep) then return end
 	if not wep.GetPrintName then return end
 	
@@ -53,26 +49,14 @@ hook.Add("HUDWeaponPickedUp", "HidePickedStuff", function(wep)
 end)
 
 hook.Add("HUDAmmoPickedUp", "HidePickedStuff", function(ammoname, amt)
-	if IsValid(lply) and lply.PlayerClassName and lply.PlayerClassName == "Gordon" then
-		return
-	end
-
 	return false
 end)
 
 hook.Add("HUDItemPickedUp", "HidePickedStuff", function(itemname)
-	if IsValid(lply) and lply.PlayerClassName and lply.PlayerClassName == "Gordon" then
-		return
-	end
-
 	return false
 end)
 
 hook.Add("HUDDrawPickupHistory", "HidePickedStuff", function()
-	if IsValid(lply) and lply.PlayerClassName and lply.PlayerClassName == "Gordon" then
-		return
-	end
-
 	return false
 end)
 

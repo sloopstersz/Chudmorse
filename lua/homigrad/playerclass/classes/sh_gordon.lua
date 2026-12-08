@@ -2,8 +2,9 @@ local CLASS = player.RegClass("Gordon")
 
 function CLASS.Off(self, equipment)
     if CLIENT then return end
+    self.GordonModel = nil
+    self.PlayerClassName = nil -- or the appearance code still treats him as Gordon and he keeps the model
     ApplyAppearance(self,nil,nil,nil,true)
-    if CLIENT then return end
     self:SetNetVar("HEVPower", nil)
     self:SetNetVar("HEVSuit", nil)
     self.HEV = nil
@@ -16,6 +17,38 @@ CLASS.NoGloves = true
 CLASS.CanEmitRNDSound = false
 
 local model = "models/gfreakman/gordonf_highpoly.mdl"
+local citizenModel = "models/humans/gordon/group01/gordoncitizen.mdl" -- gordon without HEV
+
+-- Gordon's own model, with nothing left of the player's. If one of the two is not installed he wears the other.
+local warned = {}
+local function Look(ply, hev)
+    local want, other = hev and model or citizenModel, hev and citizenModel or model
+    if not util.IsValidModel(want) and not file.Exists(want, "GAME") then
+        if not warned[want] then
+            warned[want] = true
+            print("[Gordon] This server does not have " .. want .. ". Install the content addon it comes from.")
+        end
+        if util.IsValidModel(other) or file.Exists(other, "GAME") then want = other end
+    end
+    ply.GordonModel = want
+    ply:SetModel(want)
+    ply:SetSubMaterial()
+    ply:SetMaterial("")
+    ply:SetSkin(0)
+    ply:SetBodyGroups("00000000000000000000")
+    if want == model then ply:SetBodygroup(2, 2) end
+end
+
+-- Whatever changes his model afterwards (a late appearance reply, another script), he stays Gordon.
+if SERVER then
+    timer.Create("GordonLook", 1, 0, function()
+        for _, ply in player.Iterator() do
+            if ply.PlayerClassName == "Gordon" and ply.GordonModel and ply:Alive() and string.lower(ply:GetModel() or "") ~= ply.GordonModel then
+                Look(ply, ply:GetNetVar("HEVSuit") == true)
+            end
+        end
+    end)
+end
 
 local maxMorphine = 4
 local maxMedicine = 600
@@ -41,9 +74,7 @@ local function createhev(ply)
     ply:SetNetVar("HEVMedicine", ply.HEV.Medicine)
     ply:SetNetVar("HEVPower", ply.HEV.Power)
     ply:SetNetVar("HEVSuit", true)
-    ply:SetModel(model)
-    ply:SetSubMaterial()
-    ply:SetBodygroup(2, 2)
+    Look(ply, true)
 
     ply.organism.CantCheckPulse = true
     ply.armors = {}
@@ -72,10 +103,10 @@ function CLASS.On(self, data)
     self:SetNetVar("Accessories", "")
     self.CurAppearance = Appearance
     
-    self:SetModel("models/humans/gordon/group01/gordoncitizen.mdl")--gordon without HEV
+    Look(self, false)
     self:SetNWString("PlayerName", "Gordon")
     self:SetPlayerColor(Color(246, 139, 0):ToVector())
-    self:SetSubMaterial()
+    self:SetNWVector("PlayerColor", Color(246, 139, 0):ToVector())
 
     if equipment then
         if equipment == "rebel" then
@@ -95,14 +126,10 @@ function CLASS.On(self, data)
             self:Give("weapon_hg_slam")
             self:Give("weapon_walkie_talkie")
         elseif equipment == "refugee" then
-            if game.GetMap() ~= "d1_trainstation_06" then
-                if game.GetMap() ~= "d1_canals_01" then
-                    local wep = self:Give("weapon_hk_usp")
-                    self:GiveAmmo(wep:GetMaxClip1() * 3, wep:GetPrimaryAmmoType(), true)
-                end
+            local wep = self:Give("weapon_hk_usp")
+            self:GiveAmmo(wep:GetMaxClip1() * 3, wep:GetPrimaryAmmoType(), true)
 
-                self:Give("weapon_hg_crowbar")
-            end
+            self:Give("weapon_hg_crowbar")
         end
     end
 
@@ -114,7 +141,7 @@ function CLASS.On(self, data)
         end)
 
         createhev(self)
-    elseif bRestored then
+    elseif bRestored and not data.bNoHEV then -- no free suit before Kleiner's lab
         if self.organism then
             self.organism.recoilmul = 0.2
             self.organism.meleespeed = 2
@@ -130,9 +157,7 @@ function CLASS.On(self, data)
         self:SetNetVar("HEVMedicine", self.HEV.Medicine)
         self:SetNetVar("HEVPower", self.HEV.Power)
         self:SetNetVar("HEVSuit", true)
-        self:SetModel(model)
-        self:SetSubMaterial()
-        self:SetBodygroup(2, 2)
+        Look(self, true)
         
         self.armors = self.armors or {}
         if not self.armors["torso"] then

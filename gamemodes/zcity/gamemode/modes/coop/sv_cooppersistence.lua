@@ -21,6 +21,8 @@ function hg.CoopPersistence.SaveAllPlayers()
     
     if table.Count(data) > 0 then
         file.Write(hg.CoopPersistence.GetSavePath(), util.TableToJSON(data, true))
+    else
+        file.Delete(hg.CoopPersistence.GetSavePath()) -- otherwise gear from an older map comes back
     end
 end
 
@@ -141,6 +143,7 @@ function hg.CoopPersistence.SavePlayerData(ply)
         Role = roleName,
         RoleColor = {roleColor.r, roleColor.g, roleColor.b},
         PlayerClass = playerClass,
+        Citizen = zb.CoopCampaign.IsCitizenMap(),
         SubClass = subClass,
         Health = ply:Health(),
         MaxHealth = ply:GetMaxHealth(),
@@ -239,12 +242,19 @@ function hg.CoopPersistence.HasSurvivedGordon()
     local loadedData = hg.CoopPersistence.LoadedData or {}
     
     for steamid, data in pairs(loadedData) do
-        if data.PlayerClass == "Gordon" or data.Role == "Freeman" then
+        -- A Gordon who left the server must not block someone else from becoming Gordon.
+        if (data.PlayerClass == "Gordon" or data.Role == "Freeman") and IsValid(player.GetBySteamID(steamid)) then
             return true, steamid
         end
     end
     
     return false, nil
+end
+
+-- Class options for a returning Gordon: he only owns the suit if he had it, or the story is past it.
+function hg.CoopPersistence.GordonOptions(data)
+    local mapData = CurrentRound().Maps[zb.CoopCampaign.MapName()]
+    return {bRestored = true, bNoHEV = data.HEV == nil and mapData ~= nil and mapData.PlayerEqipment == "citizen"}
 end
 
 function hg.CoopPersistence.GetPlayerData(steamid)
@@ -288,16 +298,33 @@ end)
 hook.Add("PlayerSpawn", "CoopPersistence_MidRoundSpawn", function(ply)
     if not CurrentRound or CurrentRound().name ~= "coop" then return end
     if not zb or zb.ROUND_STATE ~= 1 then return end 
+    if ply.CoopPossessing then return end
     timer.Simple(0.5, function()
         if not IsValid(ply) or not ply:Alive() then return end
         local hasWeapons = #ply:GetWeapons() > 1 
         if hasWeapons then return end
-        if CurrentRound().GetPlySpawn then
+        if ply.CoopLateJoin then
+            ply.CoopLateJoin = nil
+            hg.CoopStory.PlaceLateJoiner(ply)
+        elseif CurrentRound().GetPlySpawn then
             CurrentRound():GetPlySpawn(ply)
+        end
+        timer.Simple(0.5, function() hg.CoopStory.FixRelations(ply) end)
+
+        -- One Gordon per map. If he is dead, the next map picks a new one.
+        local gordonID = zb.CoopCampaign.GordonID
+        local gordonTaken = gordonID ~= nil and gordonID ~= ply:SteamID()
+        for _, other in player.Iterator() do
+            if other ~= ply and other:Alive() and other.PlayerClassName == "Gordon" then gordonTaken = true end
         end
         
         local steamid = ply:SteamID()
         local savedData = hg.CoopPersistence.GetPlayerData(steamid)
+        local wasGordon = savedData and savedData.Citizen and savedData.PlayerClass == "Gordon"
+        if savedData and savedData.Citizen then
+            hg.CoopPersistence.MarkPlayerRestored(steamid)
+            savedData = nil -- citizens have no gear to carry over
+        end
         
         if savedData then
            
@@ -310,8 +337,11 @@ hook.Add("PlayerSpawn", "CoopPersistence_MidRoundSpawn", function(ply)
                 local savedSubClass = data.SubClass
                 
                
-                if savedPlayerClass == "Gordon" or savedRole == "Freeman" then
-                    ply:SetPlayerClass("Gordon", {bRestored = true})
+                if gordonTaken and savedPlayerClass == "Gordon" then
+                    ply:SetPlayerClass("Rebel", {bNoEquipment = true})
+                    zb.GiveRole(ply, "Rebel", Color(255, 155, 0))
+                elseif savedPlayerClass == "Gordon" or savedRole == "Freeman" then
+                    ply:SetPlayerClass("Gordon", hg.CoopPersistence.GordonOptions(data))
                     zb.GiveRole(ply, "Freeman", Color(255, 155, 0))
                 elseif savedSubClass == "medic" then
                     ply.subClass = "medic"
@@ -329,19 +359,18 @@ hook.Add("PlayerSpawn", "CoopPersistence_MidRoundSpawn", function(ply)
                 
             end
         else
-            local currentMap = game.GetMap()
+            local currentMap = zb.CoopCampaign.MapName()
             local mapData = CurrentRound().Maps[currentMap] or {PlayerEqipment = "rebel"}
             local playerClass = mapData.PlayerEqipment
             
-            local inv = ply:GetNetVar("Inventory", {})
-            inv["Weapons"] = inv["Weapons"] or {}
-            inv["Weapons"]["hg_sling"] = true
-            inv["Weapons"]["hg_flashlight"] = true
-            ply:SetNetVar("Inventory", inv)
+            CurrentRound():GiveBasics(ply, playerClass)
             
-            if playerClass == "refugee" or playerClass == "citizen" then
-                ply:SetPlayerClass("Refugee", {bNoEquipment = playerClass == "citizen"})
-                zb.GiveRole(ply, "Refugee", Color(255, 155, 0))
+            if wasGordon and not gordonTaken then
+                ply:SetPlayerClass("Gordon", {equipment = playerClass})
+                zb.GiveRole(ply, "Freeman", Color(255, 155, 0))
+            elseif playerClass == "refugee" or playerClass == "citizen" then
+                ply:SetPlayerClass("Refugee", {bNoEquipment = playerClass == "citizen", bCitizen = playerClass == "citizen"})
+                zb.GiveRole(ply, playerClass == "citizen" and "Citizen" or "Refugee", Color(255, 155, 0))
             elseif playerClass == "rebel" then
                 ply:SetPlayerClass("Rebel")
                 zb.GiveRole(ply, "Rebel", Color(255, 155, 0))

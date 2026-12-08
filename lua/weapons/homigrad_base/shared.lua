@@ -580,6 +580,27 @@ function SWEP:Draw(server, overide)
 	if self:Clip1() > 0 then self.drawBullet = true end
 end
 
+-- Bolts and pumps. Cycling needs no spare ammo, but R did nothing for somebody who carried none, so a fired
+-- gun with rounds left in it was dead until they found some.
+if SERVER then
+	function SWEP:Step_Pump(owner)
+		if self.AnimDraw == nil or self.reload or not owner:IsPlayer() then return end -- AnimDraw: only these guns have it
+
+		-- Rounds in the gun, nothing chambered and nobody loading it (a reload that was cut short, a picked up gun).
+		if self.drawBullet == nil and self:Clip1() > 0 and self:GetNetVar("shootgunReload", 0) < CurTime() - 0.5 then
+			self.drawBullet = self.AutomaticDraw and true or false -- false: fired, cycle it
+			net.Start("hgwep draw")
+				net.WriteEntity(self)
+				net.WriteBool(self.drawBullet)
+				net.WriteFloat(CurTime() - 2) -- already over, so no animation
+			net.Broadcast()
+		end
+
+		-- Reload() has its own cooldowns, so it does not matter if the engine calls it as well.
+		if not self.AutomaticDraw and self.drawBullet == false and owner:KeyDown(IN_RELOAD) then self:Reload() end
+	end
+end
+
 SWEP.AutomaticDraw = true
 SWEP.ShootAnimMul = 2
 SWEP.shot2 = 0
@@ -1332,6 +1353,7 @@ function SWEP:CoreStep()
 	if not IsValid(owner) or (IsValid(actwep) and self != actwep) then return end
 
 	self:Step_Inspect(time)
+	if SERVER then self:Step_Pump(owner) end
 	self:Step_Reload(time)
 	self:ClearAnims()
 	-- self:Animation(time)

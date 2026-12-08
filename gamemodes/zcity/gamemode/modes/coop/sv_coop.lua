@@ -14,13 +14,33 @@ local coop_rts_zmb = CreateConVar("zb_coop_rts_zmb", "0", FCVAR_PROTECTED, "Togg
 MODE.LootSpawn = false
 
 
-MODE.Lootables = {}
-for model, data in pairs(hg.loot_boxes or {}) do
-    MODE.Lootables[model] = true
+-- Containers can be searched from chapter 3 on. Map models come in mixed case, so compare in lower case.
+local itemCrates = {
+    ["models/items/item_item_crate.mdl"] = true,
+    ["models/items/item_item_crate_dynamic.mdl"] = true,
+}
+
+MODE.Lootables = setmetatable({}, {__index = function(_, model)
+    if not isstring(model) or zb.CoopCampaign.IsLootingOff() then return nil end
+    model = string.lower(model)
+    return ((hg.loot_boxes and hg.loot_boxes[model]) or itemCrates[model]) and true or nil
+end})
+
+local function LootingOff()
+    return zb.CoopCampaign.IsLootingOff() and zb.CoopCampaign.IsActive()
 end
 
-MODE.Lootables["models/items/item_item_crate.mdl"] = true
-MODE.Lootables["models/items/item_item_crate_dynamic.mdl"] = true
+hook.Add("ZB_CanLootInventory", "Coop_NoLootEarly", function(ply, ent)
+    if not IsValid(ent) or ent == ply or not LootingOff() then return end
+    if not ply.keypressed and (ent:IsPlayer() or ent:IsRagdoll() or ent:GetNetVar("Inventory") or hg.loot_boxes[string.lower(ent:GetModel() or "")]) then
+        ply:ChatPrint("Looting is disabled until chapter 3.")
+    end
+    return ply, ent, false
+end)
+
+hook.Add("ZB_CanTakeItem", "Coop_NoLootEarly", function(ply, ent)
+    if ent ~= ply and LootingOff() then return false end
+end)
 
 local friendlytable = {
     {"Rebel", "Refugee", "Gordon"},
@@ -46,7 +66,7 @@ function MODE.GuiltCheck(Attacker, Victim, add, harm, amt)
 end
 
 function MODE:GetLootTable()
-    local currentMap = game.GetMap()
+    local currentMap = zb.CoopCampaign.MapName()
     local mapData = self.Maps[currentMap] or {PlayerEqipment = "rebel"}
 
     local lootData = mapData.PlayerEqipment == "rebel" and self.LootTable[2] or self.LootTable[1]
@@ -153,10 +173,12 @@ function hg.ClearMapsTable()
     sql.Query("DROP TABLE IF EXISTS coop_maps;")
 end
 
-COMMANDS.clearmaps = {function(ply)
-    ply:ChatPrint("Completed maps cleared!")
+local function ClearMaps(ply)
+    if IsValid(ply) then ply:ChatPrint("Completed maps cleared!") end
     hg.ClearMapsTable()
-end, 1}
+end
+zb.CoopCampaign.Commands.clearmaps = ClearMaps -- ULX: sh_ulxcommands.lua
+COMMANDS.clearmaps = not ulx and {ClearMaps, 1} or nil
 
 function hg.AddMapToTable(map)
     map = map or game.GetMap()
@@ -185,7 +207,8 @@ end
 
 function MODE:Intermission()
     self.LootTimer = CurTime() + 2
-    game.CleanUpMap()
+    zb.CoopCampaign.ResetRound()
+    zb.CoopCampaign.RebuildMap()
     
 
     self.COOPPoints = zb.GetMapPoints("HMCD_COOP_SPAWN")
@@ -218,16 +241,8 @@ function MODE:ShouldRoundEnd()
     end
 
 
-    if (lives <= 0) and (hg.MapCompleted or false) then
-        timer.Simple(5, function()
-            hg.AddMapToTable(game.GetMap())
-
-            if hg.CoopPersistence and hg.CoopPersistence.SaveAllPlayers then
-                hg.CoopPersistence.SaveAllPlayers()
-            end
-            
-            RunConsoleCommand("changelevel", hg.NextMap)
-        end)
+    if (lives <= 0) and hg.MapCompleted then
+        zb.CoopCampaign.Advance()
     end
     return (lives <= 0)
 end
@@ -237,6 +252,8 @@ function MODE:RoundStart()
         if ply.PlayerClassName == "Gordon" then
             for k, ent in ipairs(ents.FindInSphere( ply:GetPos(), 512 )) do
                 if RemoveGordonWeapons[ent:GetClass()] and not IsValid(ent:GetOwner()) then
+                    if ent:GetClass() == "item_suit" and zb.CoopCampaign.IsCitizenMap() then continue end
+                    hg.CoopStory.FirePickup(ent, ply) -- the story may be waiting for this to be picked up
                     SafeRemoveEntity(ent)
                 end
             end
@@ -254,47 +271,38 @@ function MODE:RoundStart()
     end
 end
 
+-- Where the team starts: position and facing. Admin-placed points come first, then the map's own start.
 local function getspawnpos(i)
+    local arrival = zb.CoopCampaign.ArrivalPos()
+    if arrival then return arrival end
+
     local tab = {}
-    
-    local coopSpawns = zb.GetMapPoints("HMCD_COOP_SPAWN") or {}
-    for k, v in pairs(coopSpawns) do
-        if v.pos then
-            tab[#tab + 1] = v.pos
-        end
+    for _, v in pairs(zb.GetMapPoints("HMCD_COOP_SPAWN") or {}) do
+        if v.pos then tab[#tab + 1] = v.pos end
     end
-    
-    if #tab == 0 then
-        local tbl = ents.FindByClass("info_player_start")
+    if #tab > 0 then return tab[i % #tab + 1] end
 
-        local hasMasterSpawn = false
-        for k, v in pairs(tbl) do
-            if v:HasSpawnFlags(1) then hasMasterSpawn = true break end
-        end
-
-        for k, v in pairs(tbl) do
-            if hasMasterSpawn and !v:HasSpawnFlags(1) then continue end
-            tab[#tab + 1] = v:GetPos()
-        end
-    end
-    
-    if #tab == 0 then
-        tab[#tab + 1] = Vector(0, 0, 0)
-    end
-    
-    local index = math.Clamp(i % #tab + 1, 1, #tab)
-    return tab[index] or Vector(0, 0, 0)
+    local start = zb.CoopCampaign.MapStart()
+    if IsValid(start) then return start:GetPos(), start:GetAngles().y end
+    return Vector(0, 0, 0)
 end
 
 function MODE:GetPlySpawn(ply)
-    local pos = getspawnpos(ply:EntIndex())
-    ply:SetPos(pos)
-
-    return pos
+    local slot = 0
+    for _, other in player.Iterator() do
+        if other ~= ply and other:Team() ~= TEAM_SPECTATOR and other:EntIndex() < ply:EntIndex() then slot = slot + 1 end
+    end
+    if hg.CoopStory.PlaceWaiting(ply, slot) then return ply:GetPos() end
+    local pos, yaw = getspawnpos(slot)
+    return zb.CoopCampaign.Place(ply, pos, slot, yaw)
 end
 
+-- Used by PLAYER:SetupTeam instead of the spread-out team spawns of the other modes.
+MODE.PlaceAtSpawn = MODE.GetPlySpawn
+
 function MODE:GetTeamSpawn()
-	return {getspawnpos(math.random(50))}, {getspawnpos(math.random(50))}
+    local pos = getspawnpos(0)
+    return {pos}, {pos}
 end
 
 local clr_rebel, clr_medic, clr_grenadier = Color(255, 155, 0), Color(190, 0, 0), Color(190, 90, 0)
@@ -304,19 +312,16 @@ function MODE:GiveEquipment()
         local players = player.GetAll()
         local medicCount = 0
         local grenadierCount = 0
-        local hasGordon = false
 
-        local currentMap = game.GetMap()
+        local currentMap = zb.CoopCampaign.MapName()
         local mapData = self.Maps[currentMap] or {PlayerEqipment = "rebel"} 
         local playerClass = mapData.PlayerEqipment
         
         local maxMedics = math.max(1, math.min(3, math.floor(#players / 5)))
         local maxGrenadier = math.max(1, math.min(3, math.floor(#players / 5)))
 
-        local savedGordonExists, savedGordonSteamID = false, nil
-        if hg.CoopPersistence and hg.CoopPersistence.HasSurvivedGordon then
-            savedGordonExists, savedGordonSteamID = hg.CoopPersistence.HasSurvivedGordon()
-        end
+        local gordon, newGordon = zb.CoopCampaign.PickGordon()
+        hg.CoopStory.BeginWait(gordon) -- first map: everyone else starts on the platform
 
         for _, ply in RandomPairs(players) do
             local pos = self:GetPlySpawn(ply)
@@ -325,6 +330,8 @@ function MODE:GiveEquipment()
 
             ply:SetSuppressPickupNotices(true)
             ply.noSound = true
+
+            zb.CoopCampaign.Spawned[ply:SteamID()] = true
 
             local hasSavedData = false
             local savedData = nil
@@ -336,7 +343,20 @@ function MODE:GiveEquipment()
                 end
             end
 
-            if hasSavedData and savedData then
+            if savedData and savedData.Citizen then
+                -- Coming from chapter 1 or 2: nothing to carry over except who Gordon is.
+                hasSavedData = false
+                hg.CoopPersistence.MarkPlayerRestored(ply:SteamID())
+                if ply == gordon then
+                    self:GiveBasics(ply, playerClass)
+                    ply:SetPlayerClass("Gordon", {equipment = playerClass})
+                    zb.GiveRole(ply, "Freeman", clr_rebel)
+                else
+                    local wasMedic, wasGrenadier = self:GiveDefaultEquipment(ply, playerClass, ply == gordon, medicCount, maxMedics, grenadierCount, maxGrenadier)
+                    if wasMedic then medicCount = medicCount + 1 end
+                    if wasGrenadier then grenadierCount = grenadierCount + 1 end
+                end
+            elseif hasSavedData and savedData then
                 local restored, data = hg.CoopPersistence.RestorePlayerData(ply)
                 
                 if restored and data then
@@ -346,11 +366,19 @@ function MODE:GiveEquipment()
                     local savedSubClass = data.SubClass
                     
                     
-                    if savedPlayerClass == "Gordon" or savedRole == "Freeman" then
-                       
-                        ply:SetPlayerClass("Gordon", {bRestored = true})
+                    if ply ~= gordon and savedPlayerClass == "Gordon" then
+                        savedPlayerClass, savedRole = "Rebel", "Rebel"
+                    end
+
+                    if ply == gordon then
+                        if newGordon then ply.armors = {} end -- the suit replaces his old armor
+                        ply:SetPlayerClass("Gordon", hg.CoopPersistence.GordonOptions(data))
                         zb.GiveRole(ply, "Freeman", clr_rebel)
-                        hasGordon = true
+                        if newGordon then
+                            -- He keeps his own guns and takes over the tools the story needs.
+                            if playerClass ~= "citizen" then ply:Give("weapon_hg_crowbar") end
+                            if playerClass == "rebel" then ply:Give("weapon_physcannon") end
+                        end
                     elseif savedSubClass == "medic" then
                         ply.subClass = "medic"
                         medicCount = medicCount + 1
@@ -388,16 +416,12 @@ function MODE:GiveEquipment()
                     
                     hg.CoopPersistence.MarkPlayerRestored(ply:SteamID())
                 else
-                    self:GiveDefaultEquipment(ply, playerClass, hasGordon, medicCount, maxMedics, savedGordonExists)
-                    if not hasGordon and not ply:IsBot() and not savedGordonExists then
-                        hasGordon = true
-                    elseif medicCount < maxMedics then
-                        medicCount = medicCount + 1
-                    end
+                    local wasMedic, wasGrenadier = self:GiveDefaultEquipment(ply, playerClass, ply == gordon, medicCount, maxMedics, grenadierCount, maxGrenadier)
+                    if wasMedic then medicCount = medicCount + 1 end
+                    if wasGrenadier then grenadierCount = grenadierCount + 1 end
                 end
             else
-                local wasGordon, wasMedic, wasGrenadier = self:GiveDefaultEquipment(ply, playerClass, hasGordon, medicCount, maxMedics, grenadierCount, maxGrenadier, savedGordonExists)
-                if wasGordon then hasGordon = true end
+                local wasMedic, wasGrenadier = self:GiveDefaultEquipment(ply, playerClass, ply == gordon, medicCount, maxMedics, grenadierCount, maxGrenadier)
                 if wasMedic then medicCount = medicCount + 1 end
                 if wasGrenadier then grenadierCount = grenadierCount + 1 end
             end
@@ -411,23 +435,37 @@ function MODE:GiveEquipment()
 
             ply:SetSuppressPickupNotices(false)
         end
+
+        timer.Simple(1, function()
+            if CurrentRound().name ~= "coop" then return end
+            for _, ply in player.Iterator() do hg.CoopStory.FixRelations(ply) end
+            hg.CoopStory.SpawnVehicles()
+        end)
     end)
 end
 
-function MODE:GiveDefaultEquipment(ply, playerClass, hasGordon, medicCount, maxMedics, grenadierCount, maxGrenadier, savedGordonExists)
-    local wasGordon = false
-    local wasMedic = false
-    local wasGrenadier = false
-    
-    local inv = ply:GetNetVar("Inventory")
+function MODE:GiveBasics(ply, playerClass)
+    if playerClass == "citizen" then return end -- citizens own nothing
+    local inv = ply:GetNetVar("Inventory") or {}
+    inv["Weapons"] = inv["Weapons"] or {}
     inv["Weapons"]["hg_sling"] = true
     inv["Weapons"]["hg_flashlight"] = true
     ply:SetNetVar("Inventory", inv)
+end
 
-    if not hasGordon and not ply:IsBot() and not savedGordonExists then
+function MODE:GiveDefaultEquipment(ply, playerClass, isGordon, medicCount, maxMedics, grenadierCount, maxGrenadier)
+    local wasMedic = false
+    local wasGrenadier = false
+    
+    self:GiveBasics(ply, playerClass)
+
+    if isGordon then
         ply:SetPlayerClass("Gordon", {equipment = playerClass})
         zb.GiveRole(ply, "Freeman", clr_rebel)
-        wasGordon = true
+    elseif playerClass == "citizen" then
+        ply.subClass = nil
+        ply:SetPlayerClass("Refugee", {bNoEquipment = true, bCitizen = true})
+        zb.GiveRole(ply, "Citizen", clr_rebel)
     else
         local isMedic = false
         if medicCount < maxMedics then
@@ -470,15 +508,10 @@ function MODE:GiveDefaultEquipment(ply, playerClass, hasGordon, medicCount, maxM
         end
     end
     
-    return wasGordon, wasMedic, wasGrenadier
+    return wasMedic, wasGrenadier
 end
 
-util.AddNetworkString("coop_roundend")
-function MODE:EndRound()
-    timer.Simple(2, function()
-        net.Start("coop_roundend")
-        net.Broadcast()
-    end)
+function MODE:EndRound() -- no scoreboard in CO-OP
 end
 
 function MODE:RoundThink()
@@ -488,6 +521,7 @@ function MODE:CanSpawn()
 end
 
 function MODE:CanLaunch()
+    if zb.CoopCampaign.IsCampaignMap() then return true end
 	local triggers = ents.FindByClass( "trigger_changelevel" )
     return #triggers > 0 and IsValid(triggers[1])
 end
@@ -513,6 +547,10 @@ local function CanPossessNPC(ply, npc)
     if CurrentRound().name ~= "coop" then return false end
     if not coop_rts:GetBool() then return false end
     if (ply.RTSUses or 0) >= zb_coop_maxpossesses:GetInt() and not ply:IsAdmin() then return false end
+
+    if zb.CoopCampaign.Finished[ply:SteamID()] then return false end -- already through the exit
+    if npc:GetNoDraw() then return false end -- knocked out or hidden by the map
+    if hg.CoopStory.IsStory(npc) then return false end -- taking these over removes them from the story
 
     local npcClass = npc:GetClass()
     if friendlyNPCClasses[npcClass] then return true end
@@ -545,13 +583,15 @@ local function PossessNPC(ply, npc)
     local isCombine = combineNPCClasses[npcClass]
 	local isZombie = zombieNPCClasses[npcClass]
     
-    local currentMap = game.GetMap()
+    local currentMap = zb.CoopCampaign.MapName()
     local mapData = CurrentRound().Maps[currentMap] or {PlayerEqipment = "rebel"}
     local playerClass = mapData.PlayerEqipment
     
     npc:Remove()
     
+    ply.CoopPossessing = true
     ply:Spawn()
+    ply.CoopPossessing = nil
     ply:SetPos(npcPos)
     ply:SetEyeAngles(Angle(0, npcAngles.y, 0))
     ply:SetHealth(math.max(npcHealth, 50))
@@ -581,8 +621,8 @@ local function PossessNPC(ply, npc)
                 zb.GiveRole(ply, "Metrocop", clr_metrocop)
             end
         elseif playerClass == "refugee" or playerClass == "citizen" then
-            ply:SetPlayerClass("Refugee", {bNoEquipment = playerClass == "citizen"})
-            zb.GiveRole(ply, "Refugee", clr_rebel)
+            ply:SetPlayerClass("Refugee", {bNoEquipment = playerClass == "citizen", bCitizen = playerClass == "citizen"})
+            zb.GiveRole(ply, playerClass == "citizen" and "Citizen" or "Refugee", clr_rebel)
         elseif playerClass == "rebel" then
             ply:SetPlayerClass("Rebel")
             zb.GiveRole(ply, "Rebel", clr_rebel)
@@ -636,7 +676,7 @@ hook.Add("PlayerButtonDown", "checks", function(ply, button)
     for _, ent in ipairs(ents.FindInSphere(searchPos, nearestDist)) do
         if IsValid(ent) and ent:IsNPC() then
             local npcClass = ent:GetClass()
-            local canUse = friendlyNPCClasses[npcClass] or (coop_rts_cmb:GetBool() and combineNPCClasses[npcClass])
+            local canUse = not hg.CoopStory.IsStory(ent) and friendlyNPCClasses[npcClass] or (coop_rts_cmb:GetBool() and combineNPCClasses[npcClass])
             if canUse then
                 local dist = ent:GetPos():Distance(searchPos)
                 if dist < nearestDist then
@@ -666,24 +706,4 @@ hook.Add("PostCleanupMap", "RTScleanup", function()
     for _, ply in player.Iterator() do
         ply.RTSUses = 0
     end
-end)
-
-hook.Add("OnEntityCreated", "CoopAlyxWeapon", function(ent)
-    if CurrentRound().name ~= "coop" then return end
-    
-    timer.Simple(0, function()
-        if not IsValid(ent) then return end
-        if ent:GetClass() ~= "npc_alyx" then return end
-        
-        timer.Simple(0.1, function()
-            if not IsValid(ent) then return end
-            
-            local currentWeapon = ent:GetActiveWeapon()
-            if IsValid(currentWeapon) then
-                currentWeapon:Remove()
-            end
-            
-            ent:Give("weapon_pl15")
-        end)
-    end)
 end)

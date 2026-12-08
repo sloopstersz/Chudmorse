@@ -466,7 +466,9 @@ local function PayloadFor(ply)
     local ratings = {[cur] = RatingSummary(cur)}
     local reviews = {[cur] = ReviewList(cur)}
     local tagCounts = {[cur] = TagCounts(cur)}
-    for _, m in ipairs(vote.maps) do
+    local shown = table.Copy(vote.maps)
+    if vote.featured then table.insert(shown, vote.featured.map) end
+    for _, m in ipairs(shown) do
         ratings[m] = RatingSummary(m)
         reviews[m] = ReviewList(m)
         tagCounts[m] = TagCounts(m)
@@ -476,6 +478,7 @@ local function PayloadFor(ply)
     return {
         phase = vote.phase,
         maps = vote.maps,
+        featured = vote.featured,
         options = vote.options,
         runoff = vote.runoff,
         endTime = vote.endTime,
@@ -527,11 +530,13 @@ local function SendRating()
 end
 
 --;; ---------- vote flow ----------
-local function OpenVote(duration, exclude, canReroll, keepRated)
+-- opts: noExtend, noFeatured, featured (kept through a reroll)
+local function OpenVote(duration, exclude, canReroll, keepRated, opts)
+    opts = opts or {}
     local maps = BuildChoices(exclude)
 
     local options = {}
-    if (zb.MapVoteExtends or 0) < MAX_EXTENDS then table.insert(options, "extend") end
+    if not opts.noExtend and (zb.MapVoteExtends or 0) < MAX_EXTENDS then table.insert(options, "extend") end
     if canReroll then table.insert(options, "reroll") end
     table.insert(options, "random")
 
@@ -545,9 +550,12 @@ local function OpenVote(duration, exclude, canReroll, keepRated)
         endTime = CurTime() + duration,
         duration = duration,
         canReroll = canReroll,
+        featured = opts.featured,
+        opts = opts,
     }
     for _, m in ipairs(maps) do vote.valid[m] = true end
     for _, o in ipairs(options) do vote.valid[o] = true end
+    if vote.featured then vote.valid[vote.featured.map] = true end
 
     SendStart()
     SendTally()
@@ -578,7 +586,7 @@ local function Finish(opt)
     if opt == "reroll" then
         local exclude = {}
         for _, m in ipairs(vote.maps) do exclude[m] = true end
-        OpenVote(VOTE_TIME, exclude, false, vote.rated)
+        OpenVote(VOTE_TIME, exclude, false, vote.rated, vote.opts)
         return
     end
 
@@ -602,7 +610,12 @@ local function Finish(opt)
     endStarted = true
 
     local winmap = opt == "random" and RandomMap() or opt
-    RecordPlayed(winmap)
+    if vote.featured and opt == vote.featured.map then
+        -- Featured maps stay out of the normal rotation's history.
+        if vote.featured.mode == "coop" and zb.CoopCampaign then zb.CoopCampaign.PrepareStart(vote.featured.index) end
+    else
+        RecordPlayed(winmap)
+    end
     SendEnd(opt, winmap)
     SaveRatings()
 
@@ -652,13 +665,16 @@ function zb.ThinkRTV()
     if CurTime() >= vote.endTime then Resolve() end
 end
 
-function zb.StartRTV(time)
+function zb.StartRTV(time, opts)
     if zb.votestarted then return end
+    opts = opts or {}
+    -- One roll per vote (zb_featured_chance, 50% by default).
+    if not opts.noFeatured and zb.CoopCampaign then opts.featured = zb.CoopCampaign.RollFeatured() end
     getmaps()
 
     zb.votestarted = true
     endStarted = false
-    OpenVote(time or VOTE_TIME, nil, true)
+    OpenVote(time or VOTE_TIME, nil, true, nil, opts)
 
     hook.Add("Think", "RTVThink", zb.ThinkRTV)
 end

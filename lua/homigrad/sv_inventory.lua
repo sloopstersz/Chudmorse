@@ -431,6 +431,7 @@ net.Receive("ply_take_item", function(len, ply)
     if !IsValid(ent) or !IsValid(ply) then return end
     if ent:IsPlayer() and not IsValid(ent.FakeRagdoll) and not ent:GetNetVar("handcuffed", false) then return end
     if isAwakeAndFree(ply, ent) then return end
+    if hook.Run("ZB_CanTakeItem", ply, ent) == false then return end
 
     if ent:GetPos():Distance(ply:GetPos()) > 125 then return end
     if not istable(ent.inventory) or not istable(ply.inventory) or not istable(ply.armors) or not istable(ent.armors) then return end

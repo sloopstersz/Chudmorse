@@ -12,12 +12,22 @@ function hg.db.Connect()
             port = 3306
         }
 
+    file.CreateDir("zbattle")
     if not file.Exists("zbattle/sql.json","DATA") then file.Write("zbattle/sql.json", util.TableToJSON(standart_tbl,true)) end
     local cfg = file.Exists("zbattle/sql.json","DATA") and 
         util.JSONToTable(file.Read("zbattle/sql.json","DATA")) or 
         standart_tbl
+    cfg = istable(cfg) and cfg or standart_tbl -- broken json
 
-    local dbmodule = cfg.dbmodule
+    local dbmodule = cfg.dbmodule or "sqlite"
+
+    -- sql.json asks for MySQL but the module isn't on this machine (a local test server, usually).
+    -- Without a fallback every join errors and players are left half set up.
+    if dbmodule == "mysqloo" and not istable(mysqloo) and not util.IsBinaryModuleInstalled("mysqloo") then
+        MsgC(Color(255, 160, 0), "[mysql] sql.json wants MySQLOO, but it is not installed. Using this machine's local database (sv.db) instead.\n")
+        dbmodule = "sqlite"
+    end
+
     local hostname = cfg.hostname
     local username = cfg.username
     local password = cfg.password

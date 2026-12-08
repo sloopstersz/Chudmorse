@@ -350,7 +350,7 @@ function hg.organism.AmputateLimb(org, limb)
 
 	hook.Run("OnAmputateLimb", org, ent, limb)
 
-	if org.owner:IsNPC() then
+	if org.owner:IsNPC() and not (hg.NPCOrganism and hg.NPCOrganism.Uses(org.owner)) then
 		org.shock = 100
 	end
 
@@ -553,7 +553,7 @@ function hg.ExplodeHead(ent, damage, slash, force)
 
 	local ply = ent:IsRagdoll() and hg.RagdollOwner(ent) or ent
 	if ply:IsPlayer() and ply:Alive() then ply:Kill() end
-	if ent:IsNPC() and ent.organism then ent.organism.shock = 100 end
+	if (ent:IsNPC() or ent.NPCBody) and ent.organism then ent.organism.shock = 100 ent.organism.npcFatal = true end
 
 	timer.Simple(0, function()
 		if not IsValid(ent) then return end
@@ -1114,6 +1114,7 @@ hook.Add("EntityTakeDamage", "homigrad-damage", function(ent, dmgInfo)
 		})
 	end
 
+	local likePly = org.isPly or (hg.NPCOrganism ~= nil and hg.NPCOrganism.Uses(org.owner)) -- CO-OP Combine
 	local lend = math.max(0.1, (ent:GetPos() - dmgInfo:GetDamagePosition()):Length())
 	local damageStack = dmg_before / (dmgInfo:IsDamageType(DMG_BULLET + DMG_BUCKSHOT) and RagdollDamageBoneMul[hitgroup] or 1)
 	if dmgInfo:IsDamageType(DMG_SLASH + DMG_CLUB + DMG_GENERIC) then damageStack = damageStack * melee_gib_damage_mul end
@@ -1125,7 +1126,7 @@ hook.Add("EntityTakeDamage", "homigrad-damage", function(ent, dmgInfo)
 	local inflictorClass = IsValid(dmgInfo:GetInflictor()) and dmgInfo:GetInflictor():GetClass() or ""
 	local grenadeBlastMul = string.find(inflictorClass, "ent_hg_grenade") and 1.8 or 1
 	--print(damageStack, 3)
-	damageStack = damageStack * (dmgInfo:IsDamageType(DMG_BLAST) and blast_gib_damage_mul / lend * grenadeBlastMul or 1) * (!dmgInfo:IsDamageType(DMG_CLUB+DMG_SLASH+DMG_BULLET+DMG_BUCKSHOT+DMG_BLAST+DMG_SNIPER) and 0 or 1) * (ent:IsNPC() and 3 or 1)
+	damageStack = damageStack * (dmgInfo:IsDamageType(DMG_BLAST) and blast_gib_damage_mul / lend * grenadeBlastMul or 1) * (!dmgInfo:IsDamageType(DMG_CLUB+DMG_SLASH+DMG_BULLET+DMG_BUCKSHOT+DMG_BLAST+DMG_SNIPER) and 0 or 1) * ((ent:IsNPC() and not likePly) and 3 or 1)
 	--damageStack = damageStack * (bullet and bullet.AmmoType and hg.ammotypeshuy[bullet.AmmoType] and hg.ammotypeshuy[bullet.AmmoType].BulletSettings and hg.ammotypeshuy[bullet.AmmoType].BulletSettings.Mass or 1) / 8
 	if hg.FullBodyExplode and !org.fullbodyexploded and dmgInfo:IsDamageType(DMG_BLAST) and hg.CanFullBodyGib and hg.CanFullBodyGib(ent, org, ply) and (damageStack >= full_body_blast_gib_threshold or dmg_before >= full_body_blast_damage_threshold) then
 		return hg.FullBodyExplode(ent, dirCool * len, dmgInfo) or true
@@ -1134,8 +1135,8 @@ hook.Add("EntityTakeDamage", "homigrad-damage", function(ent, dmgInfo)
 	org.dmgstack = org.dmgstack or {}
 	org.dmgstack[hitgroup] = org.dmgstack[hitgroup] or {}
 	local bodyPartMaxHealth = body_part_health[hitgroup]
-	if bodyPartMaxHealth and hitgrouptolimb[hitgroup] and not org.isPly then bodyPartMaxHealth = 100 end
-	if bodyPartMaxHealth and hitgroup == HITGROUP_HEAD and not org.isPly then bodyPartMaxHealth = 100 end
+	if bodyPartMaxHealth and hitgrouptolimb[hitgroup] and not likePly then bodyPartMaxHealth = 100 end
+	if bodyPartMaxHealth and hitgroup == HITGROUP_HEAD and not likePly then bodyPartMaxHealth = 100 end
 	-- Only limb durability is reduced; head, torso and overall damage stay unchanged.
 	if hitgrouptolimb[hitgroup] then
 		damageStack = damageStack * (ZZLimbDamageMultiplier and ZZLimbDamageMultiplier(org.owner) or 1)
@@ -1162,7 +1163,7 @@ hook.Add("EntityTakeDamage", "homigrad-damage", function(ent, dmgInfo)
 
 	local mat = ent:GetBoneMatrix(ent:TranslatePhysBoneToBone(bone))
 	local hitgroup_max = 100
-	if org.isPly then
+	if likePly then
 		hitgroup_max = hitgroup == HITGROUP_HEAD and player_head_gib_threshold or hitgrouptolimb[hitgroup] and player_limb_gib_threshold or hitgroup_max
 	end
 	if dmgInfo:IsDamageType(DMG_BLAST) and hitgrouptolimb[hitgroup] then hitgroup_max = player_blast_limb_gib_threshold end
@@ -1327,6 +1328,11 @@ hook.Add("EntityTakeDamage", "homigrad-damage", function(ent, dmgInfo)
 		end
 	end
 	
+	if hg.NPCOrganism then
+		local result = hg.NPCOrganism.PostDamage(ent, org, dmgInfo, dmg_before)
+		if result ~= nil then return result end
+	end
+
 	return !ent:IsNPC()
 end)
 
@@ -1786,7 +1792,8 @@ function hg.BreakNeck(ent)
 	if !IsValid(ent) then return end
 
 	local ply = ent:IsRagdoll() and hg.RagdollOwner(ent) or ent
-	if IsValid(ply) and ply:Alive() then ply:Kill() end
+	if IsValid(ply) and ply:IsPlayer() and ply:Alive() then ply:Kill() end
+	if ent:IsNPC() or ent.NPCBody then ent.organism.npcFatal = true end
 
 	ent.organism.spine3 = 1
 	ent:EmitSound("neck_snap_01.wav", 60, 100, 1, CHAN_AUTO)

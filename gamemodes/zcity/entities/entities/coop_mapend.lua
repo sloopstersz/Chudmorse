@@ -25,33 +25,15 @@ hg = hg or {}
 
 -- Called when an entity touches me :D
 function ENT:StartTouch( ent )
-	local ent = ent:IsRagdoll() and hg.RagdollOwner(ent) or ent
-	if ( IsValid( ent ) && ent:IsPlayer() && ent:Alive() ) then
-		--if hg.CheckMapCompleted(self.map) then return end
+	ent = ent:IsRagdoll() and hg.RagdollOwner(ent) or ent
+	if IsValid(ent) and ent:IsVehicle() and ent.GetDriver then ent = ent:GetDriver() end
 
-		--ent.CompletedMap = true
-	
-		-- Remove their vehicle
-		if ( IsValid( ent:GetVehicle() ) ) then
-		
-			
-			--ent:GetVehicle():Remove()
-			ent:ExitVehicle()
-		end
-	
-		--;; oops
-		if hg.CoopPersistence and hg.CoopPersistence.SavePlayerData then
-			hg.CoopPersistence.SavePlayerData(ent)
-		end
-	
-		-- Freeze them and make sure they don't push people away
-        ent:KillSilent()
-	
-		hg.MapCompleted = true
-		hg.NextMap = self.map or ""
+	if IsValid(ent) and ent:IsPlayer() and ent:Alive() and zb.CoopCampaign then
+		zb.CoopCampaign.PlayerFinished(ent, self)
 	end
-
 end
 
+-- Someone can already be standing inside when the round starts counting.
+ENT.Touch = ENT.StartTouch
 
 -- Checks to see if we should go to the next map

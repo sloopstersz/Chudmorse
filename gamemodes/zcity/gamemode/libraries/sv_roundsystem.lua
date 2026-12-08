@@ -100,6 +100,9 @@ local function ZB_ResolveNextRound(round)
 end
 
 local function ZB_HasChangeLevel()
+	-- The last Half-Life 2 map has no exit, and early calls run before the map's entities exist.
+	if zb.CoopCampaign and zb.CoopCampaign.IsCampaignMap() then return true end
+
 	if ZB_HAS_CHANGELEVEL == nil then
 		ZB_HAS_CHANGELEVEL = IsValid(ents.FindByClass( "trigger_changelevel" )[1])
 	end
@@ -132,8 +135,11 @@ end
 function CurrentRound()
 	if ZB_HasChangeLevel() then
 		zb.nextround = "coop"
-		zb.CROUND = zb.CROUND or "coop"
-		return zb.modes["coop"]
+		zb.CROUND = "coop"
+		-- Mode hooks are dispatched through CROUND_MAIN; it used to stay on homicide here.
+		zb.CROUND_MAIN = "coop"
+		zb.LASTCROUND = "coop"
+		return zb.modes["coop"], "coop"
 	end
 
         zb.CROUND = zb.CROUND or ZB_ResolveNextRound("hmcd")
@@ -258,7 +264,7 @@ function zb:EndRoundThink()
 			zb.END_TIME = (CurTime() + (CurrentRound().end_time or 5))
 			if zb.nextround == "coop" and GetGlobalVar("coop_first_round_timer", 0) == 0 then
 
-				zb.END_TIME = (CurTime() + (GetConVar("zb_dev") and 5 or 60))
+				zb.END_TIME = (CurTime() + (GetConVar("zb_dev"):GetBool() and 5 or 60))
 				SetGlobalVar("coop_first_round_timer", zb.END_TIME)
 			end
 		end
@@ -328,6 +334,8 @@ util.AddNetworkString("RoundInfo")
 function zb:Think(time)
 	if (zb.thinkTime or CurTime()) > time then return end
 	zb.thinkTime = time + 1
+	-- CO-OP is changing map or voting on the next chapter: hold the round system.
+	if zb.ROUND_STATE == 3 and zb.CoopCampaign and zb.CoopCampaign.Advancing then return end
 	zb:PreRound()
 	zb:RoundThink()
 	zb:EndRoundThink()
@@ -736,19 +744,21 @@ function zb:RoundStart()
 
 	CurrentRound():RoundStart()
 
-	local nextMode
+	if mode.name == "coop" and ZB_HasChangeLevel() then
+		zb.nextround = "coop"
+	else
+		local nextMode
 
-	if #zb.RoundList == 0 then
-		zb.RerollChances()
+		if #zb.RoundList == 0 then
+			zb.RerollChances()
+		end
+
+		nextMode = table.remove(zb.RoundList, 1)
+
+		print("Next game mode is " .. nextMode)
+
+		NextRound(forcemode ~= "random" and forcemode or (nextMode or "hmcd"))
 	end
-
-	nextMode = table.remove(zb.RoundList, 1)
-
-	local currentMode = mode.Type or round
-
-	print("Next game mode is " .. nextMode)
-
-	NextRound(forcemode ~= "random" and forcemode or (nextMode or "hmcd"))
 
 	if CurrentRound().RoundStartPost then
 		CurrentRound():RoundStartPost()

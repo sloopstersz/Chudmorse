@@ -491,7 +491,7 @@ function mysql:Connect(host, username, password, database, port, socket, flags)
 
 	if (self.module == "mysqloo") then
 		if (!istable(mysqloo)) then
-			require("mysqloo")
+			pcall(require, "mysqloo")
 		end
 		--self.connection = nil
 		if (mysqloo) then
@@ -543,6 +543,12 @@ end
 -- A function to query the MySQL database.
 function mysql:RawQuery(query, callback, flags, ...)
 	if (self.module == "mysqloo") then
+		-- Not connected yet (or at all): keep the query for mysql:Think instead of erroring.
+		if (!self.connection) then
+			self:Queue(query, callback)
+			return
+		end
+
 		local queryObj = self.connection:query(query)
 
 		queryObj:setOption(mysqloo.OPTION_NAMED_FIELDS)
@@ -566,13 +572,13 @@ function mysql:RawQuery(query, callback, flags, ...)
 		local result = sql.Query(query)
 
 		if (result == false) then
-			error(string.format("[mysql] SQL Query Error!\nQuery: %s\n%s\n", query, sql.LastError()))
+			ErrorNoHalt(string.format("[mysql] SQL Query Error!\nQuery: %s\n%s\n", query, sql.LastError()))
 		else
 			if (callback) then
 				local bStatus, value = pcall(callback, result, true, tonumber(sql.QueryValue("SELECT last_insert_rowid()")))
 
 				if (!bStatus) then
-					error(string.format("[mysql] SQL Callback Error!\n%s\n", value))
+					ErrorNoHalt(string.format("[mysql] SQL Callback Error!\n%s\n", value))
 				end
 			end
 		end
