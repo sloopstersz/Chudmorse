@@ -683,7 +683,7 @@ end)
 
 hook.Add("HG_CanDoPhrase", "Pharse_Check", function(ply, cmd, args)
 	if (ply.phrCld or 0) > CurTime() then return true end
-	if ply.PlayerClassName == "Gordon" then return true end // move it to gordon playerclass soon...
+	if ply.PlayerClassName == "Gordon" and not (hg.GordonSpeaks and hg.GordonSpeaks()) then return true end // move it to gordon playerclass soon...
 	if !IsValid(ply) or !ply:Alive() or ply:WaterLevel() >= 3 then return true end
 	local org = ply.organism
 	if !org then return true end

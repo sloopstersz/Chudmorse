@@ -35,11 +35,36 @@ if CLIENT then
 	local brassKnucklesIcon = Material("vgui/inventory/weapon_brassknuckles")
 	local ammoIcons = {}
 	local buttons = {}
+
+	-- weapons.Get and scripted_ents.Get build a full copy of the item, with everything it inherits, on every call.
+	-- The menu used to do that for each item in each frame: a body full of weapons (Combine) ate the game's memory
+	-- until it crashed. Ask once and keep only what the menu shows.
+	local itemInfo = {}
+	local function GetItem(class)
+		class = tostring(class)
+		if itemInfo[class] ~= nil then return itemInfo[class] end
+		local wep = weapons.GetStored(class) and weapons.Get(class)
+		local info = false
+		if wep then
+			info = {
+				weapon = true,
+				name = wep.PrintName or class,
+				icon = wep.WepSelectIcon2 ~= nil and wep.WepSelectIcon2 or wep.WepSelectIcon,
+				override = wep.WepSelectIcon2 == nil,
+				box = wep.WepSelectIcon2box,
+				weight = tonumber(wep.weight) or tonumber(wep.Weight) or (wep.weaponInvCategory == 1 and 8 or 3),
+			}
+		elseif scripted_ents.GetStored(class) then
+			local ent = scripted_ents.Get(class)
+			info = {name = ent and ent.PrintName or class}
+		end
+		itemInfo[class] = info
+		return info
+	end
+
 	local function nameThings(i, thing)
-		local weps = weapons.Get(i)
-		local entss = scripted_ents.Get(i)
-		if weps then return weps.PrintName end
-		if entss then return entss.PrintName end
+		local item = GetItem(i)
+		if item then return item.name end
 		if hg.armor and hg.armor[i] and hg.armor[i][thing] then return thing end
 		if hg.attachmentslaunguage and hg.attachmentslaunguage[thing] then return thing end
 		if i == "Money" then return "Money, " .. tostring(thing) .. "$" end
@@ -74,13 +99,9 @@ if CLIENT then
 			return getAmmoIcon(i), true, false, true
 		end
 
-		if tab == "Weapons" and weapons.Get(i) then
-			local GunTable = weapons.Get(i)
-			--print(GunTable.WepSelectIcon2)
-			local Icon = (GunTable.WepSelectIcon2 ~= nil and GunTable.WepSelectIcon2) or GunTable.WepSelectIcon
-			local Overide = GunTable.WepSelectIcon2 == nil and true or false
-			local HaveIcon = true
-			return Icon, HaveIcon, Overide, GunTable.WepSelectIcon2box
+		local GunTable = tab == "Weapons" and GetItem(i)
+		if GunTable and GunTable.weapon then
+			return GunTable.icon, GunTable.icon ~= nil, GunTable.override, GunTable.box
 		end
 
 		if tab == "Attachments" and hg.attachmentsIcons[thing] then
@@ -110,7 +131,8 @@ if CLIENT then
 			if true then return true end
 		end,
 		["Armor"] = function(ply, ent, placement, armor)
-			if hg.armor[placement][armor].nodrop then return false end
+			local data = hg.armor[placement] and hg.armor[placement][armor]
+			if not data or data.nodrop then return false end
 			if true then return true end
 		end,
 		["Attachments"] = function(ply, ent, att, tbl)
@@ -123,7 +145,6 @@ if CLIENT then
 
 	local functions = {
 		["Weapons"] = function(ply, ent, wep)
-			local weapon = weapons.Get(wep)
 			if (ent:IsPlayer() and IsValid(ent:GetActiveWeapon()) and ent:GetActiveWeapon() == wep) then return end
 			--if not hg.weaponInv.CanInsert(ply, weapon) or ply:HasWeapon(wep) then return false end
 			return true
@@ -187,14 +208,12 @@ if CLIENT then
 			return
 		end
 
+		-- The button cuts off what does not fit by itself.
 		local left = x - maxW / 2
-		local sx, sy = pnl:LocalToScreen(left, y)
 		local offset = (textW - maxW) * ((1 - math.cos(CurTime() * 1.4)) / 2)
-		render.SetScissorRect(sx, sy, sx + maxW, sy + textH, true)
 		surface.SetTextColor(col)
 		surface.SetTextPos(left - offset, y)
 		surface.DrawText(text)
-		render.SetScissorRect(0, 0, 0, 0, false)
 	end
 	OpenInv = function(ent)
 		if IsValid(plyMenu) then
@@ -208,8 +227,10 @@ if CLIENT then
 
 		local ply = LocalPlayer()
 		Dynamic = 0
-		local inv = ent:GetNetVar("Inventory")
-		if not inv then return end
+		local networked = ent:GetNetVar("Inventory")
+		if not istable(networked) then return end
+		local inv = {} -- a list of our own: the networked one is drawn from elsewhere too
+		for tab, things in pairs(networked) do inv[tab] = things end
 		inv["Money"] = {}
 		-- local entmoney = ent:GetNetVar("zb_Scrappers_RaidMoney") or 0
 		-- if entmoney > 0 then inv["Money"]["Money"] = entmoney end
@@ -278,7 +299,8 @@ if CLIENT then
 		function plyMenu:Think()
 			local ent = self.ent
 			if not IsValid(ent) then self:Close() return end
-			if LocalPlayer().organism.otrub or not LocalPlayer():Alive() then self:Remove() return end
+			local org = LocalPlayer().organism
+			if not org or org.otrub or not LocalPlayer():Alive() then self:Remove() return end
 			if (ent:GetPos() - LocalPlayer():GetPos()):LengthSqr() > 125^2 then self:Remove() return end
 			if ent:IsPlayer() and not IsValid(ent.FakeRagdoll) and not ent:GetNetVar("handcuffed", false) then self:Remove() return end
 			if input.IsKeyDown(KEY_R) then
@@ -334,9 +356,8 @@ if CLIENT then
 
 		local function getLootWeight(tab, i, thing)
 			if tab == "Weapons" then
-				local wep = weapons.Get(i)
-				if wep then return wep.weight or wep.Weight or ((wep.weaponInvCategory == 1) and 8 or 3) end
-				return 3
+				local wep = GetItem(i)
+				return wep and wep.weight or 3
 			elseif tab == "Ammo" then
 				local amt = tonumber(istable(thing) and thing[1] or thing) or 1
 				return math.Clamp((game.GetAmmoForce(tonumber(i) or 0) * amt) / 1500, 0.8, 6)
@@ -405,11 +426,9 @@ if CLIENT then
 		local realCount = 0
 		
 		for tab, things in pairs(inv) do
-			if not istable(things) then continue end
+			if not istable(things) or not functions2[tab] then continue end
 			local keys = table.GetKeys(things)
 			table.sort(keys,function(a,b)
-				local atbl = weapons.Get(a)
-				local wep = atbl and atbl.holsteredBone and not atbl.shouldntDrawHolstered
 				return (ent.foundloot[a] and 1 or 0) > (ent.foundloot[b] and 1 or 0)//(hg.TraitorLoot[a] or 0) < (hg.TraitorLoot[b] or (wep and 1 or 0) or 0)
 			end)
 			
@@ -546,13 +565,15 @@ if CLIENT then
 						surface.DrawOutlinedRect(0, 0, w, h, 1)
 						return
 					end
-					local Icon, HaveIcon, Overide, Quad = getIconThing(i, thing, tab)
+					if not button.IconData then button.IconData = {getIconThing(i, thing, tab)} end
+					local Icon, HaveIcon, Overide, Quad = button.IconData[1], button.IconData[2], button.IconData[3], button.IconData[4]
 					if Icon then
 						button.Icon = button.Icon or (isstring(Icon) and Material(Icon)) or Icon -- Ну тут так, без выбора если что материал будет
 					end
 
+					HaveIcon = HaveIcon and button.Icon ~= nil
 					if HaveIcon then
-						if Overide and isnumber( Icon ) then
+						if isnumber( button.Icon ) then
 							surface.SetTexture(button.Icon)
 						else
 							surface.SetMaterial(button.Icon)
@@ -564,7 +585,7 @@ if CLIENT then
 
 					surface.SetDrawColor(button.col1, button.col1, button.col1, button.col1)
 					surface.DrawOutlinedRect(0, 0, w, h, 1)
-					local Text = (tab == "Ammo" and game.GetAmmoName(name)) or language.GetPhrase(name)
+					local Text = (tab == "Ammo" and game.GetAmmoName(tonumber(name) or -1)) or language.GetPhrase(tostring(name))
 					drawBouncingText(self, Text, "ZCity_Tiny", w / 2, (HaveIcon and h / 1.3) or h / 3, w - 10, color_white)
 				end
 			end

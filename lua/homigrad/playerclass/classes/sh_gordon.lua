@@ -15,6 +15,11 @@ end
 CLASS.NoFreeze = true
 CLASS.NoGloves = true
 CLASS.CanEmitRNDSound = false
+CLASS.CanUseDefaultPhrase = true -- only matters while he may speak
+
+-- Gordon is silent: no voice chat, no text chat, no phrases. Admins switch it with "ulx gordonspeak" (!gordonspeak).
+local cvSpeak = CreateConVar("hg_gordon_speak", "0", FCVAR_ARCHIVE + FCVAR_REPLICATED + FCVAR_NOTIFY, "Gordon can use voice chat, text chat and phrases", 0, 1)
+function hg.GordonSpeaks() return cvSpeak:GetBool() end
 
 local model = "models/gfreakman/gordonf_highpoly.mdl"
 local citizenModel = "models/humans/gordon/group01/gordoncitizen.mdl" -- gordon without HEV
@@ -574,13 +579,13 @@ if CLIENT then
 end
 
 hook.Add("CanListenOthers", "GordonWeDontHearYou", function(talker)
-    if talker:Alive() and talker.PlayerClassName == "Gordon" then
+    if talker:Alive() and talker.PlayerClassName == "Gordon" and not cvSpeak:GetBool() then
         return false, false 
     end
 end)
 
 hook.Add("HG_PlayerSay", "GordonWeDontSeeYouChat", function(ply, txtTbl, text)
-    if ply:Alive() and ply.PlayerClassName == "Gordon" then
+    if ply:Alive() and ply.PlayerClassName == "Gordon" and not cvSpeak:GetBool() then
         txtTbl[1] = ""
     end
 end)
@@ -914,4 +919,4 @@ elseif SERVER then
 
 end
 
--- hl1/fvox/armor_gone.wav
+-- hl1/fvox/armor_gone.wav

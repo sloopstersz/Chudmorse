@@ -309,7 +309,7 @@ if CLIENT then
 	hook.Add("radialOptions", "4", function()
 		local organism = lply.organism or {}
 
-		if lply:Alive() and not organism.otrub and lply.PlayerClassName ~= "Gordon" then
+		if lply:Alive() and not organism.otrub and (lply.PlayerClassName ~= "Gordon" or hg.GordonSpeaks and hg.GordonSpeaks()) then
 			--hg.radialOptions[#hg.radialOptions + 1] = {randomPhrase, (LocalPlayer().PlayerClassName == "Slugcat" and "Wáaaaǎa\nWāaaàaâ") or (LocalPlayer().PlayerClassName == "Gordon" and "...") or "Say something"}
 			hg.radialOptions[#hg.radialOptions + 1] = {
 				[1] = function(mouseClick)
@@ -338,4 +338,4 @@ if CLIENT then
 	end)
 end
 
--- no more svside 🥺
+-- no more svside 🥺

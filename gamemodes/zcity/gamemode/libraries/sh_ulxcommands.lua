@@ -191,6 +191,7 @@ local COOP_SETTINGS = {
     {"storymovedamage", "zb_coop_story_move_damage", "damage of a story character's martial arts move", 40, 0, 200},
     {"maxpossess", "zb_coop_maxpossesses", "NPCs a dead player may take over per round", 3, 1, 100},
     {"storydefense", "zb_coop_story_retaliate", "story characters fighting back"},
+    {"gordonspeak", "hg_gordon_speak", "Gordon speaking (voice chat, text chat and phrases)"},
     {"holddoors", "zb_coop_hold_doors", "doors staying open until the team is through"},
     {"mapevents", "zb_coop_map_transition", "map events for arriving from the previous map"},
     {"npcpossess", "zb_coop_rts", "dead players taking over NPCs"},
