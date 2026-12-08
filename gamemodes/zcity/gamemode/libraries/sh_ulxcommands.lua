@@ -173,6 +173,8 @@ end
 Campaign("coopskip", "Vote to skip to the next CO-OP map. Needs 60% of the players.", ULib.ACCESS_ALL)
 Campaign("coopnext", "Skips to the next CO-OP map right away.", ULib.ACCESS_ADMIN)
 Campaign("coopreset", "Clears the saved CO-OP campaign. The next one starts from chapter 1.", ULib.ACCESS_ADMIN)
+Campaign("freeman", "Makes a player Gordon Freeman in CO-OP. Dead, or no round running: on the next CO-OP map.", ULib.ACCESS_ADMIN)
+    :addParam{type = ULib.cmds.PlayerArg}
 Campaign("clearmaps", "Forgets which CO-OP maps were completed.", ULib.ACCESS_ADMIN)
 Campaign("coopstart", "Starts the CO-OP campaign at a chapter.", ULib.ACCESS_ADMIN)
     :addParam{type = ULib.cmds.NumArg, min = 1, max = 20, default = 1, hint = "chapter", ULib.cmds.optional, ULib.cmds.round}

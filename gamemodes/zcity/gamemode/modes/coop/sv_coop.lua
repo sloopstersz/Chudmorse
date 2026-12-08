@@ -368,6 +368,7 @@ function MODE:GiveEquipment()
                     
                     if ply ~= gordon and savedPlayerClass == "Gordon" then
                         savedPlayerClass, savedRole = "Rebel", "Rebel"
+                        zb.CoopCampaign.DropSuitArmor(ply)
                     end
 
                     if ply == gordon then

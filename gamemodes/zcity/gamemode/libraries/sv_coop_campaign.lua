@@ -314,9 +314,30 @@ function C.FallenGordon()
     return C.GordonID
 end
 
+-- An admin asked for somebody ("ulx freeman"). Kept in a file because it has to survive the map change.
+local WANTED_FILE = "coop_persistence/next_gordon.json"
+local function TakeWanted()
+    local wanted = util.JSONToTable(file.Read(WANTED_FILE, "DATA") or "")
+    if not wanted then return end
+    if os.time() - (tonumber(wanted.time) or 0) > 7200 then file.Delete(WANTED_FILE) return end
+    for _, ply in player.Iterator() do
+        if ply:SteamID() == wanted.id and ply:Alive() and ply:Team() ~= TEAM_SPECTATOR then
+            file.Delete(WANTED_FILE)
+            return ply
+        end
+    end
+end
+
 -- Returns the player and whether he is new to the job.
 function C.PickGordon()
     local survived, id = hg.CoopPersistence.HasSurvivedGordon()
+    C.SwapTo = nil
+    local wanted = TakeWanted()
+    if wanted then
+        C.GordonID = wanted:SteamID()
+        Say(wanted:Nick() .. " is Gordon Freeman.")
+        return wanted, not (survived and id == C.GordonID)
+    end
     local everyone, others = {}, {}
     for _, ply in player.Iterator() do
         if ply:Alive() and ply:Team() ~= TEAM_SPECTATOR and not ply:IsBot() then
@@ -335,6 +356,76 @@ function C.PickGordon()
     if ply then Say(ply:Nick() .. " is Gordon Freeman.") end
     return ply, true
 end
+
+-- Somebody else takes over in the middle of a map. Both stay where they are and keep their own guns; the suit and
+-- the gravity gun go to the new Gordon.
+local ORANGE = Color(255, 155, 0)
+function C.MakeGordon(ply)
+    local old
+    for _, other in player.Iterator() do
+        if other ~= ply and other:Alive() and other.PlayerClassName == "Gordon" then old = other end
+    end
+    local mapData = CurrentRound().Maps[C.MapName()]
+    local gear = mapData and mapData.PlayerEqipment or "rebel"
+    local suit, hev, physgun = gear ~= "citizen", nil, gear == "rebel"
+    for _, who in ipairs({ply, old}) do
+        if IsValid(who.FakeRagdoll) and hg.FakeUp then hg.FakeUp(who, true, true) end
+    end
+
+    if old then
+        suit = old:GetNetVar("HEVSuit") == true
+        hev = suit and old.HEV and table.Copy(old.HEV) or nil
+        physgun = old:HasWeapon("weapon_physcannon")
+        if physgun then old:StripWeapon("weapon_physcannon") end
+        old.subClass = nil
+        if gear == "rebel" then
+            old:SetPlayerClass("Rebel", {bNoEquipment = true})
+            zb.GiveRole(old, "Rebel", ORANGE)
+        else
+            old:SetPlayerClass("Refugee", {bNoEquipment = true, bCitizen = gear == "citizen"})
+            zb.GiveRole(old, gear == "citizen" and "Citizen" or "Refugee", ORANGE)
+        end
+        C.DropSuitArmor(old)
+        if old.organism then
+            old.organism.HEV, old.organism.meleespeed, old.organism.recoilmul = nil, 1, 1
+            if old.organism.stamina then old.organism.stamina.regen = 1 end
+        end
+    end
+
+    C.GordonID = ply:SteamID()
+    ply.subClass = nil
+    ply.HEV = hev
+    if suit then ply.armors = {} end -- the suit replaces their own armor
+    ply:SetPlayerClass("Gordon", {bRestored = true, bNoHEV = not suit})
+    zb.GiveRole(ply, "Freeman", ORANGE)
+    if gear ~= "citizen" and not ply:HasWeapon("weapon_hg_crowbar") then ply:Give("weapon_hg_crowbar") end
+    if physgun and not ply:HasWeapon("weapon_physcannon") then ply:Give("weapon_physcannon") end
+    timer.Simple(0.5, function()
+        for _, who in ipairs({ply, old}) do
+            if IsValid(who) and who:Alive() then hg.CoopStory.FixRelations(who) end
+        end
+    end)
+    Say(ply:Nick() .. " is Gordon Freeman now.")
+end
+
+-- Only Gordon wears these.
+function C.DropSuitArmor(ply)
+    local had = false
+    for place, name in pairs(ply.armors or {}) do
+        if name == "gordon_armor" or name == "gordon_helmet" then ply.armors[place] = nil had = true end
+    end
+    if had then ply:SyncArmor() end
+end
+
+-- Asked for while Gordon still sits in the train: do it once he is there.
+timer.Create("Coop_SwapGordon", 1, 0, function()
+    if not C.SwapTo then return end
+    if not C.IsActive() or zb.ROUND_STATE ~= 1 then C.SwapTo = nil return end
+    if hg.CoopStory.Wait then return end
+    local ply = C.SwapTo
+    C.SwapTo = nil
+    if IsValid(ply) and C.IsFriendly(ply) and ply.PlayerClassName ~= "Gordon" then C.MakeGordon(ply) end
+end)
 
 hook.Add("PlayerDeath", "Coop_GordonDown", function(ply)
     if not C.IsActive() or zb.ROUND_STATE ~= 1 or ply:SteamID() ~= C.GordonID or C.Finished[C.GordonID] then return end
@@ -775,6 +866,24 @@ C.Commands.coopskip = function(ply)
     end
 end
 
+-- !freeman <player>
+C.Commands.freeman = function(ply, target)
+    if not IsValid(target) then Tell(ply, "Nobody by that name.") return end
+    if target:IsBot() then Tell(ply, "Bots cannot be Gordon.") return end
+    if C.IsActive() and zb.ROUND_STATE == 1 and not C.Advancing and C.IsFriendly(target) then
+        if target.PlayerClassName == "Gordon" then Tell(ply, target:Nick() .. " already is Gordon.") return end
+        if hg.CoopStory.Wait then
+            C.SwapTo = target
+            Say(target:Nick() .. " becomes Gordon when the train arrives.")
+        else
+            C.MakeGordon(target)
+        end
+        return
+    end
+    file.Write(WANTED_FILE, util.TableToJSON({id = target:SteamID(), time = os.time()}))
+    Say(target:Nick() .. " will be Gordon on the next CO-OP map.")
+end
+
 C.Commands.coopnext = function(ply)
     if not C.IsActive() or zb.ROUND_STATE ~= 1 then Tell(ply, "A CO-OP round has to be running.") return end
     Say((IsValid(ply) and ply:Nick() or "The server") .. " skipped to the next map.")
@@ -803,7 +912,15 @@ if not ulx then
     for name, func in pairs(C.Commands) do
         COMMANDS[name] = {function(ply, args)
             if name ~= "coopskip" and not ply:IsAdmin() then ply:ChatPrint("You don't have access") return end
-            func(ply, args and args[1])
+            local arg = args and args[1]
+            if name == "freeman" then
+                local part
+                part, arg = string.lower(tostring(arg or "")), nil
+                for _, other in player.Iterator() do
+                    if part ~= "" and string.find(string.lower(other:Nick()), part, 1, true) then arg = other break end
+                end
+            end
+            func(ply, arg)
         end, 0}
     end
 end
