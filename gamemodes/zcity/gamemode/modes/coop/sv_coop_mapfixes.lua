@@ -149,6 +149,9 @@ end)
 -- pass:   characters that are never solid to players
 -- nowait: triggers that fire something whose name starts like this go off for the first player
 -- keys:   changed settings of map entities
+-- together: story points that shut a door or leave with whoever is there. true = everyone who is not there is
+--           brought, even from right outside; a spot = everyone is put on that spot
+-- protect: things with names starting like this cannot be damaged by players
 -- nudge:  somebody standing at pos for too long: fire this again
 local FIXES = {
     d1_trainstation_01 = {
@@ -180,6 +183,16 @@ local FIXES = {
         -- Invisible walls behind the vending machine door (the door itself: sv_coop_doors.lua).
         remove = {"brush_soda_clip_player", "brush_soda_clip_player_2"},
         ignore = {soda_door_areaportal_1 = {close = true}}, -- would hide the room while the door is still open
+        move = {mark_alyx_intro = Vector(-6432, -880, 9)}, -- she stood in the way in
+        -- Kleiner and the others walk around inside their scenes. A crowd in their way stops the scene for good.
+        pass = {npc_kleiner = true, npc_alyx = true, npc_barney = true},
+        keys = {kleiner_console_lift_1 = {spawnflags = "256"}}, -- players standing at it held it up
+        together = {
+            lab_entry_script_trigger = true, -- Barney cannot appear outside while somebody stands there
+            start_first_teleport_01 = true,  -- the lab door shuts behind this one
+            player_in_teleport = Vector(-7184, -1176, 8), -- only who is on the platform gets teleported
+        },
+        protect = {"lamarr"}, -- her, and what she has to break at the right moment
     },
 }
 
@@ -195,6 +208,116 @@ function S.NeverWait(trigger)
         end
     end
     return false
+end
+
+function S.Together(trigger)
+    local fix = Fix()
+    return fix and fix.together and fix.together[string.lower(trigger:GetName() or "")]
+end
+
+hook.Add("EntityTakeDamage", "Coop_MapFixes", function(ent, dmg)
+    local fix = Fix()
+    if not fix or not fix.protect or not C.IsActive() then return end
+    local by = dmg:GetAttacker()
+    if not IsValid(by) or not by:IsPlayer() then return end
+    local name = string.lower(ent:GetName() or "")
+    for _, start in ipairs(fix.protect) do
+        if string.StartWith(name, start) then return true end
+    end
+end)
+
+--;; ---------- scenes that stop ----------
+-- A scene waits for a character to finish walking. When its clock stands still, let them through the crowd;
+-- if that does not help, put them where they want to go.
+local function Var(ent, key)
+    local ok, value = pcall(ent.GetInternalVariable, ent, key)
+    if ok then return value end
+end
+
+local function WatchScene(scene)
+    local time = Var(scene, "m_flCurrentTime")
+    if not isnumber(time) or Var(scene, "m_bIsPlayingBack") ~= true or Var(scene, "m_bPaused") ~= false then scene.CoopStall = nil return end
+    local w = scene.CoopStall
+    if not w or w.time ~= time then scene.CoopStall = {time = time, at = CurTime()} return end
+    local stuck = CurTime() - w.at
+    if stuck < 5 then return end
+    if not w.said then
+        w.said = true
+        print("[CO-OP] The scene '" .. scene:GetName() .. "' has stopped at " .. math.Round(time, 1) .. " s, waiting for somebody to walk.")
+    end
+    for class in pairs(PASSABLE) do
+        for _, npc in ipairs(ents.FindByClass(class)) do
+            if S.IsStory(npc) and npc:IsMoving() and not (S.Fights and S.Fights[npc]) then
+                S.Ghost(npc, GHOST_TIME)
+                local pos = npc:GetPos()
+                if not npc.CoopStallPos or npc.CoopStallPos:DistToSqr(pos) > 24 * 24 then
+                    npc.CoopStallPos, npc.CoopStallAt = pos, CurTime()
+                elseif CurTime() - npc.CoopStallAt > SCRIPT_TIME and npc.GetGoalPos then
+                    npc.CoopStallPos = nil
+                    local goal = npc:GetGoalPos()
+                    if isvector(goal) and not goal:IsZero() and goal:DistToSqr(pos) < 1000 * 1000 and goal:DistToSqr(pos) > 48 * 48 then
+                        print("[CO-OP] " .. npc:GetClass() .. " could not walk on in '" .. scene:GetName() .. "', moved.")
+                        npc:SetPos(goal + Vector(0, 0, 2))
+                    end
+                end
+            end
+        end
+    end
+end
+
+timer.Create("Coop_SceneStuck", 1, 0, function()
+    if zb.ROUND_STATE ~= 1 or not C.IsActive() then return end
+    for _, scene in ipairs(ents.FindByClass("logic_choreographed_scene")) do WatchScene(scene) end
+end)
+
+--;; ---------- report for finding out why a map stopped (!coopreport) ----------
+local inputs, at = {}, 0
+local LOG = 250
+hook.Add("PreCleanupMap", "Coop_Report", function() inputs, at = {}, 0 end)
+hook.Add("AcceptInput", "Coop_Report", function(ent, input, activator, caller, value)
+    if not IsValid(ent) or not C.IsActive() then return end
+    local name = ent:GetName() or ""
+    if name == "" or ent:IsPlayer() then return end
+    at = at % LOG + 1
+    inputs[at] = {CurTime(), name, ent:GetClass(), input, value, IsValid(caller) and (caller:GetName() ~= "" and caller:GetName() or caller:GetClass()) or "-"}
+end, HOOK_MONITOR_HIGH or -2)
+
+-- Returns the file name.
+function S.Report()
+    local out = {"CO-OP report, " .. game.GetMap() .. ", " .. os.date("%Y-%m-%d %H:%M") .. ", time " .. math.Round(CurTime(), 1)}
+    local function Add(...) out[#out + 1] = string.format(...) end
+    Add("\n-- players")
+    for _, ply in player.Iterator() do
+        Add("%s  class %s  alive %s  waiting %s  at %s", ply:Nick(), tostring(ply.PlayerClassName), tostring(ply:Alive()), tostring(S.IsWaiting(ply)), tostring(ply:GetPos()))
+    end
+    Add("\n-- story points")
+    for trigger, gate in pairs(S.Gates or {}) do
+        if IsValid(trigger) then
+            Add("'%s'  on %s  been %d  at %s", trigger:GetName(), tostring(gate.on), table.Count(gate.been), tostring(trigger:WorldSpaceCenter()))
+            for _, o in ipairs(trigger.CoopOutputs or {}) do Add("    %s  %s", o.key, (string.gsub(o.value, "\27", ","))) end
+        end
+    end
+    Add("\n-- scenes")
+    for _, scene in ipairs(ents.FindByClass("logic_choreographed_scene")) do
+        if Var(scene, "m_bIsPlayingBack") or Var(scene, "m_bWaitingForActor") then
+            Add("'%s'  %s  time %s  paused %s  waits for actor %s", scene:GetName(), tostring(Var(scene, "m_iszSceneFile")), tostring(Var(scene, "m_flCurrentTime")), tostring(Var(scene, "m_bPaused")), tostring(Var(scene, "m_bWaitingForActor")))
+        end
+    end
+    Add("\n-- characters")
+    for _, npc in ipairs(ents.FindByClass("npc_*")) do
+        if npc:IsNPC() and S.IsStory(npc) then
+            local cine = Var(npc, "m_hCine")
+            Add("%s '%s'  at %s  moving %s  script %s", npc:GetClass(), npc:GetName(), tostring(npc:GetPos()), tostring(npc:IsMoving()), isentity(cine) and IsValid(cine) and cine:GetName() or "-")
+        end
+    end
+    Add("\n-- doors being held: %d, suits left: %d", table.Count(S.HeldDoors or {}), #ents.FindByClass("item_suit"))
+    Add("\n-- last inputs (time, target, class, input, value, from)")
+    for i = 1, LOG do
+        local e = inputs[(at + i - 1) % LOG + 1]
+        if e then Add("%.1f  %s  %s  %s  %s  %s", e[1], e[2], e[3], tostring(e[4]), tostring(e[5] or ""), e[6]) end
+    end
+    file.Write("coop_report.txt", table.concat(out, "\n"))
+    return "garrysmod/data/coop_report.txt"
 end
 
 hook.Add("PostCleanupMap", "Coop_MapFixes", function()

@@ -172,11 +172,47 @@ local function Clear()
     for _, ply in player.Iterator() do SetWaiting(ply, false) end
 end
 
+-- The G-Man intro is drawn by a "script_intro" entity, and that takes over the screen of every player who
+-- is sent it. So only Gordon is, and nobody at all before he is known.
+local function HideIntro()
+    if not WAITS[C.MapName()] or not C.IsActive() then return end
+    for _, intro in ipairs(ents.FindByClass("script_intro")) do
+        for _, ply in player.Iterator() do intro:SetPreventTransmit(ply, ply ~= S.IntroFor) end
+    end
+end
+
+hook.Add("PostCleanupMap", "Coop_HideIntro", HideIntro)
+hook.Add("PlayerInitialSpawn", "Coop_HideIntro", HideIntro) -- before their first update from the server
+
+-- Same for the cameras. If one has hold of somebody else, give them their own eyes back.
+timer.Create("Coop_HideIntro", 0.1, 0, function()
+    if not WAITS[C.MapName()] or not C.IsActive() then return end
+    HideIntro()
+    local gordon = S.IntroFor
+    for _, ply in player.Iterator() do
+        local cam = ply ~= gordon and ply:GetViewEntity()
+        if IsValid(cam) and cam:GetClass() == "point_viewcontrol" then
+            if S.Wait and IsValid(gordon) and gordon:GetViewEntity() ~= cam then
+                cam:Fire("Disable")
+                cam:Fire("Enable", "", 0.05, gordon, cam)
+            end
+            ply:SetViewEntity(ply)
+            ply:SetFOV(0, 0)
+            if ply:Alive() then
+                ply:Freeze(false)
+                ply:SetNotSolid(false)
+            end
+        end
+    end
+end)
+
 -- Round start, as soon as Gordon is known (sv_coop.lua).
 function S.BeginWait(gordon)
     Clear()
     local cfg = WAITS[C.MapName()]
     if not cfg or not C.IsActive() or not IsValid(gordon) then return end
+    S.IntroFor = gordon
+    HideIntro()
     S.Wait = {cfg = cfg, gordon = gordon, since = CurTime(), spawns = BenchSpots(cfg) or cfg.spawns}
 end
 
@@ -207,6 +243,7 @@ timer.Create("Coop_WaitForGordon", 0.25, 0, function()
 
     local gordon = w.gordon
     if not IsValid(gordon) or not gordon:Alive() or gordon:Team() == TEAM_SPECTATOR then
+        for _, intro in ipairs(ents.FindByClass("script_intro")) do intro:Fire("Deactivate") end -- or it stays on his screen
         Release("Gordon is not coming. Move on without him.")
         return
     end
@@ -241,7 +278,10 @@ timer.Create("Coop_WaitForGordon", 0.25, 0, function()
     end
 end)
 
-hook.Add("PreCleanupMap", "Coop_WaitForGordon", Clear)
+hook.Add("PreCleanupMap", "Coop_WaitForGordon", function()
+    Clear()
+    S.IntroFor = nil
+end)
 
 hook.Add("PlayerDeath", "Coop_WaitForGordon", function(ply) SetWaiting(ply, false) end)
 

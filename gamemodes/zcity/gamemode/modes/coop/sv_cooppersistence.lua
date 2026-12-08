@@ -296,6 +296,7 @@ end)
 
 
 hook.Add("PlayerSpawn", "CoopPersistence_MidRoundSpawn", function(ply)
+    if OverrideSpawn then return end -- only getting up from a ragdoll
     if not CurrentRound or CurrentRound().name ~= "coop" then return end
     if not zb or zb.ROUND_STATE ~= 1 then return end 
     if ply.CoopPossessing then return end

@@ -286,7 +286,9 @@ function CLASS.On(self, data)
                 mdl = "models/player/group01/" .. sex .. "_0" .. math.random(1, sex == "female" and 6 or 9) .. ".mdl"
             end
             self:SetModel(mdl)
-            self:SetSubMaterial(SubMaterials[mdl], "models/humans/" .. sex .. "/group01/citizen_sheet")
+            for _, slot in ipairs(self:GetCitizenSheetSlots()) do
+                self:SetSubMaterial(slot, "models/humans/" .. sex .. "/group01/citizen_sheet")
+            end
         else
             local slots = self:GetSubMaterialSlots()
             for k,v in ipairs(slots) do

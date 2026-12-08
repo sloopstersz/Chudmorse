@@ -735,8 +735,10 @@ hook.Add("Think", "Fake", function()
 			end
 
 			if ply.FakeRagdoll ~= ragdoll then continue end
-		elseif ply:Alive() then			
-			local pos = RagdollLookTransform(ragdoll)		
+		elseif ply.FakeRagdoll ~= ragdoll then
+			continue -- already standing, the old body must not pull them back
+		elseif ply:Alive() then
+			local pos = hg.RagdollBonePos(ragdoll, "ValveBiped.Bip01_Head1")
 			
 			if !ply:KeyDown(IN_JUMP) then
 				ply.jumpedfake = nil
@@ -748,7 +750,7 @@ hook.Add("Think", "Fake", function()
 
 			if ply:InVehicle() then
 				ply:SetPos(vector_origin)
-			else
+			elseif util.IsInWorld(pos) then
 				ply:SetPos(pos)
 				--ply:SetVelocity(vector_origin)
 			end

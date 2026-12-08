@@ -181,7 +181,7 @@ Campaign("coopstart", "Starts the CO-OP campaign at a chapter.", ULib.ACCESS_ADM
 
 -- Every other CO-OP setting. {command, console variable, what it is, default, lowest, highest}; no default = on/off switch
 local COOP_SETTINGS = {
-    {"storypercent", "zb_coop_story_percent", "percent of living players needed at a story point", 70, 1, 100},
+    {"storypercent", "zb_coop_story_percent", "percent of living players needed at a story point without Gordon", 50, 1, 100},
     {"exitpercent", "zb_coop_wait_percent", "percent of living players needed at the exit", 50, 1, 100},
     {"exittime", "zb_coop_exit_time", "seconds on the exit countdown", 30, 5, 300},
     {"coopwait", "zb_coop_wait_for_all", "waiting for the team (2 = story points and exits, 1 = exits, 0 = off)", 2, 0, 2},
@@ -222,6 +222,18 @@ for _, s in ipairs(COOP_SETTINGS) do
     end
     cmd:defaultAccess(ULib.ACCESS_ADMIN)
 end
+
+-- For finding out why a map stopped.
+function ulx.coopreport(calling_ply)
+    local S = hg and hg.CoopStory
+    if not S or not S.Report or not zb.CoopCampaign.IsActive() then ULib.tsayError(calling_ply, "That only works during a CO-OP round.", true) return end
+    local name = S.Report()
+    ulx.fancyLogAdmin(calling_ply, true, "#A saved a CO-OP report to #s", name)
+end
+
+local coopreport = ulx.command("CO-OP", "ulx coopreport", ulx.coopreport, "!coopreport")
+coopreport:defaultAccess(ULib.ACCESS_ADMIN)
+coopreport:help("Use it when the story has stopped: saves what the map is waiting for to data/coop_report.txt on the server.")
 
 -- Everyone may look.
 function ulx.coopsettings(calling_ply)
@@ -265,4 +277,4 @@ if SERVER then
 end
 
 if SERVER then ulx.convar("votemodeSuccessratio", "0.5", _, ULib.ACCESS_ADMIN) end
-if SERVER then ulx.convar("votemodeMinvotes", "3", _, ULib.ACCESS_ADMIN) end
+if SERVER then ulx.convar("votemodeMinvotes", "3", _, ULib.ACCESS_ADMIN) end

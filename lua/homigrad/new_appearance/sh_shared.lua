@@ -689,21 +689,29 @@ function plymeta:GetSubMaterialSlots()
 	local slots = {}
 	if istable(tMdl) then
 		for k, v in pairs(tMdl.submatSlots) do
-			local slot = 1
+			-- Not on this model: leave it out. Guessing a slot painted clothes over an eye.
 			for i = 1, #mats do
-				if mats[i] == v then
-					slot = i - 1
+				if string.lower(mats[i]) == string.lower(v) then
+					slots[#slots + 1] = i - 1
 					break
 				end
 			end
-
-			slots[#slots + 1] = slot
 		end
 	end
 	return slots
 end
 
 local entmeta = FindMetaTable("Entity")
+
+-- The slots that hold the clothes of a plain citizen model, found by name: the order differs from model to model.
+function entmeta:GetCitizenSheetSlots()
+	local slots = {}
+	for i, mat in ipairs(self:GetMaterials() or {}) do
+		local name = string.GetFileFromFilename(string.lower(mat))
+		if string.find(name, "players_sheet", 1, true) or string.find(name, "citizen_sheet", 1, true) then slots[#slots + 1] = i - 1 end
+	end
+	return slots
+end
 
 function entmeta:GetSubMaterialIdByName(strName)
 	local mats = self:GetMaterials()

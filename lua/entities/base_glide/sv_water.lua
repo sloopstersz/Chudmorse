@@ -118,6 +118,8 @@ local traceData = { mask = MASK_WATER, output = ray }
 local worldUp = Vector( 0, 0, 1 )
 local fw, rt, vel, speed
 
+local hg_glide_steering_snap = CreateConVar("hg_glide_steering_snap", "2", {FCVAR_ARCHIVE, FCVAR_NOTIFY}, "How quickly glide vehicles turn. 1 = the old feel, 2 = snappy", 0.5, 4)
+
 --- Simulate boat physics.
 function ENT:SimulateBoat( phys, dt, outLin, outAng, throttle, steer )
     if self:IsPlayerHolding() then return end
@@ -203,7 +205,7 @@ function ENT:SimulateBoat( phys, dt, outLin, outAng, throttle, steer )
         steer = -steer
     end
 
-    outAng[3] = outAng[3] - params.turnForce * steer * mass
+    outAng[3] = outAng[3] - params.turnForce * steer * mass * ( 1 + ( hg_glide_steering_snap:GetFloat() - 1 ) * 0.3 )
 
     -- Apply the roll force, but only up to a point
     steer = LimitInputWithAngle( steer, Abs( angles[3] ), 30 )

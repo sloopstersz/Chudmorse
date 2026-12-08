@@ -60,7 +60,17 @@ local exitTime = CreateConVar("zb_coop_exit_time", "30", FCVAR_ARCHIVE + FCVAR_N
 
 -- How many are enough. The rest are brought along.
 local waitPercent = CreateConVar("zb_coop_wait_percent", "50", FCVAR_ARCHIVE + FCVAR_NOTIFY, "CO-OP: percent of the living players that must go through the exit to start its countdown", 1, 100)
-local storyPercent = CreateConVar("zb_coop_story_percent", "70", FCVAR_ARCHIVE + FCVAR_NOTIFY, "CO-OP: percent of the living players that must reach a story point. The rest are teleported there", 1, 100)
+local storyPercent = CreateConVar("zb_coop_story_percent", "50", FCVAR_ARCHIVE + FCVAR_NOTIFY, "CO-OP: percent of the living players that must reach a story point, unless Gordon does. The rest are teleported there", 1, 100)
+
+-- The default was 70. A server may have saved that, so replace it once. Whatever an admin sets later stays.
+hook.Add("InitPostEntity", "Coop_StoryPercent", function()
+    timer.Simple(5, function()
+        if file.Exists("coop_persistence/story50.txt", "DATA") then return end
+        file.Write("coop_persistence/story50.txt", "done")
+        if storyPercent:GetInt() == 70 then storyPercent:SetInt(50) end
+    end)
+end)
+
 function C.Enough(here, total, story)
     return here > 0 and here * 100 >= total * (story and storyPercent or waitPercent):GetFloat()
 end

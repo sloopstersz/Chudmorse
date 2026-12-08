@@ -900,17 +900,33 @@ end
 
 -- Players always wear the engine's suit, so touching the HEV suit never counted and Kleiner's lab stopped there.
 local SUIT = {onplayertouch = true, oncacheinteraction = true, onplayerpickup = true}
+local SUIT_WAIT = 30 -- seconds at the open locker until somebody else may get it going for Gordon
+
+-- Near it, with nothing (the locker's door) in between.
+local function AtSuit(ply, suit)
+    local to, from = suit:WorldSpaceCenter(), ply:GetPos()
+    if from:DistToSqr(suit:GetPos()) > 80 * 80 then return false end
+    for _, up in ipairs({60, 36}) do
+        local tr = util.TraceLine({start = from + Vector(0, 0, up), endpos = to, mask = MASK_SOLID, filter = function(e) return e ~= suit and not e:IsPlayer() and not e:IsNPC() and not e:IsRagdoll() and not e:IsWeapon() end})
+        if not tr.Hit then return true end
+    end
+    return from:DistToSqr(suit:GetPos()) < 32 * 32
+end
+
 local function WatchSuit()
     local suits = ents.FindByClass("item_suit")
     if #suits == 0 then return end
-    local gordonAlive = false
+    local gordon
     for _, ply in player.Iterator() do
-        if C.IsFriendly(ply) and ply.PlayerClassName == "Gordon" then gordonAlive = true end
+        if C.IsFriendly(ply) and ply.PlayerClassName == "Gordon" then gordon = ply end
     end
     for _, suit in ipairs(suits) do
         for _, ply in player.Iterator() do
-            local mayTake = ply.PlayerClassName == "Gordon" and ply:GetNetVar("HEVSuit") or not gordonAlive
-            if C.IsFriendly(ply) and mayTake and ply:GetPos():DistToSqr(suit:GetPos()) < 72 * 72 then
+            local here = C.IsFriendly(ply) and AtSuit(ply, suit)
+            if here then suit.CoopReached = suit.CoopReached or CurTime() end
+            if here and (ply == gordon or not gordon or CurTime() - suit.CoopReached > SUIT_WAIT) then
+                -- He used to have to touch it and still be there a moment later, or the lab stopped here.
+                if gordon and not gordon:GetNetVar("HEVSuit") then hook.Run("PlayerCanPickupItem", gordon, suit) end
                 local outputs = suit.CoopOutputs
                 suit.CoopOutputs = nil
                 FireOutputs(outputs, SUIT, ply, suit)
@@ -923,7 +939,7 @@ end
 
 --;; ---------- story points: most of the team has to get there ----------
 -- One-shot triggers that move the story on (scenes, scripted moves, doors, teleports) are taken over:
--- they fire once enough living survivors have been inside (zb_coop_story_percent), one after the other
+-- they fire once Gordon or enough living survivors have been inside (zb_coop_story_percent), one after the other
 -- is fine, and the rest are teleported to them.
 S.Gates = S.Gates or {}
 local Gates = S.Gates
@@ -997,7 +1013,7 @@ local function Crossed(from, to, mins, maxs)
 end
 
 -- Teleport everyone who has not been at the story point to somebody who has.
-local function BringRest(gate, alive)
+local function BringRest(gate, alive, near)
     local anchor
     for _, ply in ipairs(alive) do
         if gate.been[ply] and not IsValid(ply.FakeRagdoll) and not ply:InVehicle() and ply:OnGround()
@@ -1007,13 +1023,24 @@ local function BringRest(gate, alive)
     local pos, yaw, slot = anchor:GetPos(), anchor:EyeAngles().y, 0
     for _, ply in ipairs(alive) do
         -- Somebody already next to them does not need it.
-        if not gate.been[ply] and Body(ply):GetPos():DistToSqr(pos) > 250 * 250 then
+        if not gate.been[ply] and (near or Body(ply):GetPos():DistToSqr(pos) > 250 * 250) then
             slot = slot + 1
             S.Bring(ply, pos, slot, yaw)
             ply:ChatPrint("[CO-OP] The story moved on, so you were brought to the team.")
         end
     end
     return true
+end
+
+-- Everyone onto one small spot (a lift). Team mates do not block each other.
+local function Gather(alive, spot, mins, maxs)
+    local slot = 0
+    for _, ply in ipairs(alive) do
+        if IsValid(ply.FakeRagdoll) or not C.InHull(ply:GetPos(), mins, maxs) then
+            slot = slot + 1
+            S.Bring(ply, spot + Angle(0, slot * 72, 0):Forward() * 10, 0)
+        end
+    end
 end
 
 local lastPos = {}
@@ -1032,7 +1059,7 @@ local function WatchGates()
             Gates[trigger] = nil
         elseif gate.on and #alive > 0 then
             local mins, maxs = trigger:WorldSpaceAABB()
-            local here, new = 0, nil
+            local here, new, gordon = 0, nil, false
             for _, ply in ipairs(alive) do
                 if not gate.been[ply] and Crossed(lastPos[ply] or pos[ply], pos[ply], mins, maxs) then
                     gate.been[ply] = CurTime()
@@ -1040,15 +1067,19 @@ local function WatchGates()
                 end
                 if gate.been[ply] then
                     here = here + 1
+                    if ply.PlayerClassName == "Gordon" then gordon = true end -- he decides for everyone
                     gate.who = IsValid(gate.who) and gate.who:Alive() and gate.who or ply
                 end
             end
             -- On the first map the others join in further on, so what lies before that is up to Gordon.
             local single = not C.WaitForAll(2) or S.OnlyGordons((mins + maxs) / 2)
-            local enough = here > 0 and (single or C.Enough(here, #alive, true))
-            if enough and not single and here < #alive then
+            local enough = here > 0 and (single or gordon or C.Enough(here, #alive, true))
+            local together = S.Together(trigger)
+            if enough and isvector(together) then
+                Gather(alive, together, mins, maxs)
+            elseif enough and not single and here < #alive then
                 gate.since = gate.since or CurTime()
-                if not BringRest(gate, alive) and CurTime() - gate.since < 5 then enough = false end
+                if not BringRest(gate, alive, together) and CurTime() - gate.since < 5 then enough = false end
             end
             if enough then
                 Gates[trigger] = nil

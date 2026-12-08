@@ -132,12 +132,12 @@ local function ForceApplyAppearance(ply, tbl, noModelChange)
         if istable(tMdl) then
             for k, v in pairs(tMdl.submatSlots) do
                 
-                local slot = 1
+                local slot -- stays empty when this model has no such part (slot 1 is an eye on many models)
                 for i = 1, #mats do
                     
-                    if mats[i] == v then slot = i-1 break end
+                    if string.lower(mats[i]) == string.lower(v) then slot = i-1 break end
                 end
-                ply:SetSubMaterial(slot, hg.Appearance.Clothes[tMdl.sex and 2 or 1][tbl.AClothes[k]] or hg.Appearance.Clothes[tMdl.sex and 2 or 1]["normal"] )
+                if slot then ply:SetSubMaterial(slot, hg.Appearance.Clothes[tMdl.sex and 2 or 1][tbl.AClothes[k]] or hg.Appearance.Clothes[tMdl.sex and 2 or 1]["normal"] ) end
                 ply:SetNWString("Colthes" .. k,tbl.AClothes[k] or "normal")
                 
             end

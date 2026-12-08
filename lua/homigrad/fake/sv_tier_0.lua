@@ -91,6 +91,17 @@ local fixbones = {
 	//["ValveBiped.Bip01_L_Hand"] = true,
 }
 
+-- Where a ragdoll's bone really is. A dedicated server never draws anything, so bone matrices can be
+-- old or missing there. The physics objects are always right.
+function hg.RagdollBonePos(ragdoll, name)
+	local bone = ragdoll:LookupBone(name)
+	local num = bone and ragdoll:TranslateBoneToPhysBone(bone) or -1
+	local phys = num >= 0 and ragdoll:GetPhysicsObjectNum(num)
+	if not IsValid(phys) then phys = ragdoll:GetPhysicsObject() end
+
+	return IsValid(phys) and phys:GetPos() or ragdoll:GetPos()
+end
+
 function hg.Ragdoll_Create(ply)
 	local Data = duplicator.CopyEntTable( ply )
 	local ragdoll = ents.Create("prop_ragdoll")
@@ -119,7 +130,12 @@ function hg.Ragdoll_Create(ply)
 	bull.rag = ragdoll
 	local eyeatt = ragdoll:GetAttachment(ragdoll:LookupAttachment("eyes"))
 	local bodyphy = ragdoll:GetPhysicsObjectNum(10)
-	if !bodyphy then return end
+	if !IsValid(bodyphy) then bodyphy = ragdoll:GetPhysicsObject() end -- models with fewer physics bones
+	if !IsValid(bodyphy) then
+		bull:Remove()
+		ragdoll:Remove()
+		return
+	end
 	bull:SetPos(bodyphy:GetPos()+bodyphy:GetAngles():Right()*7)
 	--bull:SetPos( eyeatt.Pos + eyeatt.Ang:Up() * 3.5 )
 	bull:SetAngles( ragdoll:GetAngles() )
@@ -177,7 +193,9 @@ function hg.Ragdoll_Create(ply)
 	
 	cacheModel(ragdoll)
 
-	local offset = ply:GetPos() - ply:GetBoneMatrix(0):GetTranslation() + vector_up * 36
+	local rootMatrix = ply:GetBoneMatrix(0)
+	local rootPos = rootMatrix and rootMatrix:GetTranslation() or ply:GetPos() + vector_up * 36
+	local offset = ply:GetPos() - rootPos + vector_up * 36
 	
 	if ply:InVehicle() then
 		local veh = ply:GetVehicle()
@@ -219,7 +237,7 @@ function hg.Ragdoll_Create(ply)
 			--phys:SetCollisionGroup(COLLISION_GROUP_WORLD)
 		end
 
-		if ply:InVehicle() then
+		if matrix and ply:InVehicle() then
 			local veh = ply:GetVehicle()
 			local veh2 = ply.GetSimfphys and IsValid(ply:GetSimfphys()) and ply:GetSimfphys() or ply:GetVehicle()
 
@@ -303,8 +321,11 @@ function hg.Ragdoll_Create(ply)
 
 		end
 
-		phys:SetPos(matrix:GetTranslation() + (ply:InVehicle() and vector_origin or offset))
-		phys:SetAngles(matrix:GetAngles())
+		-- A bone far away from the rest of the body would throw the whole ragdoll across the map.
+		if matrix and matrix:GetTranslation():DistToSqr(rootPos) < 150 * 150 then
+			phys:SetPos(matrix:GetTranslation() + (ply:InVehicle() and vector_origin or offset))
+			phys:SetAngles(matrix:GetAngles())
+		end
 		if ragdoll:GetBoneName(bone) == "ValveBiped.Bip01_Head1" then
 			local _,ang = LocalToWorld(vecZero,Angle(-80,0,90),vecZero,ply:EyeAngles())
 			phys:SetAngles(ang)
@@ -445,6 +466,7 @@ hook.Add("DoPlayerDeath", "Fake", function(ply)
 	if not IsValid(ragdoll) then return end
 	if IsValid(ragdoll.bull) then ragdoll.bull:Remove() end
 	
+	ragdoll:SetNWBool("IsCorpse", true) -- the owner may respawn, this is never their body again
 	ply:SetNWEntity("RagdollDeath", ragdoll)
 	ragdoll:SetNetVar("wounds", ply:GetNetVar("wounds"))
 	ragdoll:SetNetVar("arterialwounds", ply:GetNetVar("arterialwounds"))
@@ -982,6 +1004,7 @@ function hg.Fake(ply, huyragdoll, no_freemove, force)
 	if IsValid(huyragdoll) then
 		ply:SetNWEntity("FakeRagdoll", ragdoll)
 		ragdoll:SetNWEntity("ply", ply)
+		ragdoll:SetNWBool("IsCorpse", false) -- brought back into this body
 		hook_Run("Ragdoll_Create", ply, ragdoll)
 	end
 	if !IsValid(ragdoll) then return end
@@ -1023,6 +1046,7 @@ function hg.Fake(ply, huyragdoll, no_freemove, force)
 	--end)
 
 	timer.Simple(0, function() -- bandaid shitfix for now
+		if not IsValid(ply) or ply.FakeRagdoll ~= ragdoll then return end
 		ply:SetCollisionGroup(COLLISION_GROUP_IN_VEHICLE)
 	end)
 
@@ -1084,7 +1108,9 @@ hook.Add("PreCleanupMap","VSEM_VSTAT",function()
 	end
 end)
 
-hook.Add("PlayerSpawn", "!!!!!!", function() if OverrideSpawn then return false end end)
+-- Getting up respawns the player, and none of the real spawn hooks may run for that. Hooks have no fixed
+-- order by name, so this one needs the priority.
+hook.Add("PlayerSpawn", "!!!!!!", function() if OverrideSpawn then return false end end, HOOK_HIGH or -1)
 hook.Add("PlayerSpawn", "z", function() if OverrideSpawn then return false end end)
 hook.Add("Player Spawn", "!!!!!!", function() if OverrideSpawn then return false end end)
 hook.Add("Player Spawn", "z", function() if OverrideSpawn then return false end end)
@@ -1159,8 +1185,8 @@ function hg.FakeUp(ply, forced, instant)
 		return
 	end
 
-	local ent = (IsValid(ragdoll) and ragdoll or ply)
-	local posit = ent:GetBoneMatrix(ent:LookupBone("ValveBiped.Bip01_Pelvis")):GetTranslation()
+	local posit = hg.RagdollBonePos(ragdoll, "ValveBiped.Bip01_Pelvis")
+	if not util.IsInWorld(posit) then posit = ply:GetPos() end -- the body fell out of the map
 	local pos = hg.GetUpPos(ply, posit, 50, 50)
 	
 	if not pos and not forced then return end
@@ -1208,7 +1234,8 @@ function hg.FakeUp(ply, forced, instant)
 	hg.OverrideSpawn(ply)
 	//local pos = ply:GetPos()
 	ply:Spawn()
-	//ply:SetPos(pos)
+	OverrideSpawn = nil -- cleared right away, an error further down must not leave it on for everyone
+	if pos then ply:SetPos(pos) end
 	ply:SetRenderMode(RENDERMODE_NORMAL)
 	ply.LastFakeUp = CurTime()
 	ply.hg_no_fake_until = CurTime() + 1
@@ -1224,8 +1251,6 @@ function hg.FakeUp(ply, forced, instant)
 		ply:PickupWeapon(ragdoll.rope_attach)
 		ragdoll.rope_attach = nil
 	end
-
-	OverrideSpawn = nil
 
 	if IsValid(ragdoll) then
 		local phys = ragdoll:GetPhysicsObject()
@@ -1248,13 +1273,10 @@ function hg.FakeUp(ply, forced, instant)
 
 			timer.Create("faking_up"..ply:EntIndex(), 1, 1, function()
 				if IsValid(ragdoll) then
-					local posit = ragdoll:GetBoneMatrix(ragdoll:LookupBone("ValveBiped.Bip01_Spine4")):GetTranslation()
-					//pos = hg.GetUpPos(ply, posit, 50, 50) or oldpos
-				end
-
-				if IsValid(ragdoll) then
 					ragdoll:Remove()
 				end
+
+				if not IsValid(ply) then return end
 
 				ply:SetNWEntity("FakeRagdoll",NULL)
 
@@ -1298,6 +1320,21 @@ function hg.FakeUp(ply, forced, instant)
 
 	return true
 end
+
+-- Nobody stays hidden without a body, whatever went wrong.
+timer.Create("hg_fake_unhide", 1, 0, function()
+	for _, ply in player.Iterator() do
+		if ply:Alive() and not IsValid(ply.FakeRagdoll) and ply:GetRenderMode() == RENDERMODE_NONE then
+			ply:SetRenderMode(RENDERMODE_NORMAL)
+			ply:DrawShadow(true)
+			ply:DrawWorldModel(true)
+			if not timer.Exists("faking_up" .. ply:EntIndex()) then
+				ply:SetNWEntity("FakeRagdoll", NULL)
+				hg.ragdollFake[ply] = nil
+			end
+		end
+	end
+end)
 
 function hg.GetCurrentCharacter(ply)
 	if not IsValid(ply) then return false end
@@ -1490,6 +1527,7 @@ function hg.GetUpPos(target,pos,tries,starttries)
 		table.sort(poses,function(a,b) return a[2] < b[2] end)
 
 		local vec = (#poses > 0 and Vector(poses[1][1],poses[1][2],poses[1][3])) or target:GetPos() -- or pos - vector_up * 72
+		if vec:DistToSqr(pos) > 300 * 300 then vec = pos end -- never stand up far away from the body
 
 		poses = {}
 

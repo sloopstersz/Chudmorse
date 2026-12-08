@@ -440,7 +440,7 @@ local indexes = {}
 net.Receive("Player Ragdoll", function()
 	--local ply, ragdoll_index = net.ReadEntity(), net.ReadInt(32) --,net_ReadTable()
 	local ply, ragdoll, ragdoll_index = net.ReadEntity(), net.ReadEntity2() --,net_ReadTable()
-	if not ragdoll_index then return end
+	if not ragdoll_index or not IsValid(ply) then return end
 	local ragdoll = IsValid(ragdoll) and ragdoll
 	--print(ragdoll)
 
@@ -547,7 +547,7 @@ hook.Add("RagdollEntityCreated", "RagdollFinder", function(ply, ent, key)
 		if IsValid(ply) then ply:SetNoDraw(false) end
 		ply:SetRenderMode(RENDERMODE_NORMAL)
 		
-		oldrag.ply = nil
+		if IsValid(oldrag) then oldrag.ply = nil end
 		//ply.FakeRagdollOld = oldrag
 
 		ply.FakeRagdoll = nil
@@ -680,7 +680,8 @@ hook.Add("Player Spawn", "fuckingremoveragdoll", function(ply)
 	
 	if IsValid(ragdoll) then
 		ragdoll:SetNWEntity("ply", NULL)
-		ragdoll:ManipulateBoneScale(ragdoll:LookupBone("ValveBiped.Bip01_Head1"), Vector(1, 1, 1))
+		local head = ragdoll:LookupBone("ValveBiped.Bip01_Head1")
+		if head then ragdoll:ManipulateBoneScale(head, Vector(1, 1, 1)) end
 	end
 	--FUCKING SHIT
 	if IsValid(ply.FakeRagdoll) then
@@ -699,7 +700,38 @@ end)
 
 local override = {}
 hg.override = override
-net.Receive("Override Spawn", function() override[net.ReadEntity()] = true end)
+net.Receive("Override Spawn", function()
+	local ply = net.ReadEntity()
+	if IsValid(ply) then override[ply] = RealTime() + 2 end
+end)
+
+-- True once for the respawn that getting up causes. It runs out, so it can't swallow a real respawn later.
+function hg.TakeOverride(ply)
+	local untilTime = override[ply]
+	override[ply] = nil
+	return untilTime ~= nil and untilTime > RealTime()
+end
+
+-- On a real connection the player's "FakeRagdoll" value can arrive before the ragdoll itself, and it is only
+-- reported once. Without this the player stays hidden with no body, or hidden after getting up.
+timer.Create("hg_fake_resync", 0.25, 0, function()
+	for _, ply in player.Iterator() do
+		if not ply:Alive() or ply:IsDormant() then continue end
+
+		local ragdoll = ply:GetNWEntity("FakeRagdoll")
+		if not IsValid(ragdoll) and (ply.ragdoll_index or 0) > 0 then
+			local ent = Entity(ply.ragdoll_index)
+			if IsValid(ent) and ent:GetClass() == "prop_ragdoll" and ent:GetNWEntity("ply") == ply and not ent:GetNWBool("IsCorpse") then ragdoll = ent end
+		end
+
+		if IsValid(ragdoll) then
+			if ply.FakeRagdoll ~= ragdoll then pcall(hook.Run, "RagdollEntityCreated", ply, ragdoll, "FakeRagdoll") end
+		elseif IsValid(ply.FakeRagdoll) then
+			pcall(hook.Run, "RagdollEntityCreated", ply, NULL, "FakeRagdoll")
+		end
+	end
+end)
+
 hook.Add("Player Spawn", "!Override", function(ply)
 	if override[ply] then
 		override[ply] = nil

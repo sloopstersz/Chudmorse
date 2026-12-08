@@ -297,12 +297,14 @@ function ENT:EngineThink( dt )
     end
 end
 
+local hg_glide_steering_snap = CreateConVar("hg_glide_steering_snap", "2", {FCVAR_ARCHIVE, FCVAR_NOTIFY}, "How quickly glide vehicles turn. 1 = the old feel, 2 = snappy", 0.5, 4)
+
 --- Override this base class function.
 function ENT:UpdateSteering( dt )
     local selfTbl = GetTable( self )
 
     if selfTbl.isTurningInPlace then
-        local inputSteer = ExpDecay( selfTbl.inputSteer, self:GetInputFloat( 1, "steer" ), 4, dt )
+        local inputSteer = ExpDecay( selfTbl.inputSteer, self:GetInputFloat( 1, "steer" ), 4 * hg_glide_steering_snap:GetFloat(), dt )
 
         self:SetSteering( inputSteer )
         selfTbl.steerAngle[2] = inputSteer * -70
