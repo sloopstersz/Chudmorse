@@ -684,6 +684,8 @@ hook.Add("EntityTakeDamage", "homigrad-damage", function(ent, dmgInfo)
 	-- Run after fake redirection, before any cached damage, organs or wounds.
 	local shieldBlast = hg.ApplyShieldBlastDamage and hg.ApplyShieldBlastDamage(ent, dmgInfo)
 
+	if ply and hg.HEVProtect then hg.HEVProtect(ply, dmgInfo, inf) end -- sh_gordon.lua
+
 	local dmg = dmgInfo:GetDamage()
 
 	local bullet = inf.bullet

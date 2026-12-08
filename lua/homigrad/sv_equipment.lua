@@ -141,6 +141,7 @@ function hg.HandleArmorShot(org, placement, armor, dmgInfo, hit)
 	if not IsValid(owner) then return end
 	if not owner.armors or owner.armors[placement] ~= armor then return end
 	if not dmgInfo:IsDamageType(DMG_BULLET + DMG_BUCKSHOT) then return end
+	if string.StartWith(armor, "gordon_") then return end -- the HEV suit loses charge instead of breaking
 	if owner.armors_broken and owner.armors_broken[armor] then return end
 
 	owner.armors_shots = owner.armors_shots or {}

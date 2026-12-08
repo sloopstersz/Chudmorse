@@ -338,17 +338,33 @@ local function TakeWanted()
     end
 end
 
+-- Gordon died or the round was lost: the next Gordon is somebody else. In a file, so that a map change, a map
+-- restart or old saved gear does not bring him back.
+local FALLEN_FILE = "coop_persistence/fallen_gordon.txt"
+local function SetFallen(id)
+    if id then file.Write(FALLEN_FILE, id) else file.Delete(FALLEN_FILE) end
+end
+
+hook.Add("ZB_EndRound", "Coop_GordonLost", function()
+    if C.IsActive() and C.GordonID and not hg.MapCompleted and not C.Advancing then SetFallen(C.GordonID) end
+end)
+
 -- Returns the player and whether he is new to the job.
 function C.PickGordon()
     local survived, id = hg.CoopPersistence.HasSurvivedGordon()
     C.SwapTo = nil
+    local fallen = file.Read(FALLEN_FILE, "DATA")
+    if fallen == "" then fallen = nil end
+    if survived and id == fallen then survived, id = false, nil end
     local wanted = TakeWanted()
     if wanted then
+        SetFallen(nil)
         C.GordonID = wanted:SteamID()
         Say(wanted:Nick() .. " is Gordon Freeman.")
         return wanted, not (survived and id == C.GordonID)
     end
-    local everyone, others = {}, {}
+    local last = fallen or C.GordonID or C.LastGordon
+    local everyone, others, fresh = {}, {}, {}
     for _, ply in player.Iterator() do
         if ply:Alive() and ply:Team() ~= TEAM_SPECTATOR and not ply:IsBot() then
             if survived and ply:SteamID() == id then
@@ -357,12 +373,18 @@ function C.PickGordon()
             end
             everyone[#everyone + 1] = ply
             -- C.GordonID is still the one from the last try when the whole team died.
-            if ply:SteamID() ~= (C.GordonID or C.LastGordon) then others[#others + 1] = ply end
+            local steamid = ply:SteamID()
+            if steamid ~= last then
+                others[#others + 1] = ply
+                if steamid ~= C.GordonID and steamid ~= C.LastGordon then fresh[#fresh + 1] = ply end
+            end
         end
     end
-    local pool = #others > 0 and others or everyone
+    local pool = #fresh > 0 and fresh or #others > 0 and others or everyone -- alone on the server: him again
+    if last then C.LastGordon = last end
     local ply = pool[math.random(math.max(#pool, 1))]
     C.GordonID = ply and ply:SteamID() or nil
+    if ply then SetFallen(nil) end
     if ply then Say(ply:Nick() .. " is Gordon Freeman.") end
     return ply, true
 end
@@ -439,6 +461,7 @@ end)
 
 hook.Add("PlayerDeath", "Coop_GordonDown", function(ply)
     if not C.IsActive() or zb.ROUND_STATE ~= 1 or ply:SteamID() ~= C.GordonID or C.Finished[C.GordonID] then return end
+    SetFallen(C.GordonID)
     timer.Simple(0, function()
         if not C.IsActive() or zb.ROUND_STATE ~= 1 then return end
         for _, other in player.Iterator() do

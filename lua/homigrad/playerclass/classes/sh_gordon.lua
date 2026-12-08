@@ -358,6 +358,19 @@ hook.Add("PlayerCanPickupItem","hevsuit",function(ply, ent)
     end
 end)
 
+-- What the suit takes off every bullet and every melee hit, wherever it lands. Called by the damage code before
+-- wounds, organs and pain are worked out. An empty suit still does half of it.
+if SERVER then
+    local cvHEV = CreateConVar("hg_hev_protection", "60", FCVAR_ARCHIVE + FCVAR_NOTIFY, "Percent of bullet and melee damage that Gordon's fully charged HEV suit takes away", 0, 95)
+
+    function hg.HEVProtect(ply, dmgInfo, inf)
+        if ply.PlayerClassName ~= "Gordon" or not ply.HEV or not ply:GetNetVar("HEVSuit") then return end
+        if not (IsValid(inf) and inf.bullet) and not dmgInfo:IsDamageType(DMG_BULLET + DMG_BUCKSHOT + DMG_SLASH + DMG_CLUB) then return end
+        local charge = math.Clamp((ply.HEV.Power or 0) / maxPower, 0, 1)
+        dmgInfo:ScaleDamage(1 - cvHEV:GetFloat() / 100 * (0.5 + 0.5 * charge))
+    end
+end
+
 hook.Add("HomigradDamage","takesomearmor",function(ply,dmginfo,hitgroup,ent,harm)
     if not (ply.PlayerClassName == "Gordon" and ply:GetNetVar("HEVSuit")) then return end
 
