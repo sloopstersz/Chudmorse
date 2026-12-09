@@ -18,6 +18,7 @@ local blockedDirs = {
 }
 
 local function AddFile(File, dir)
+	if string.find(File, "%(%d+%)%.lua$") then return end -- Windows copies like "sh_swat (2).lua"
 	local fileSide = string.lower(string.Left(File, 3))
 	local fileSide2 = string.lower(string.Right(string.sub(File, 1, -5), 3))
 	local side = sides[fileSide] or sides[fileSide2]

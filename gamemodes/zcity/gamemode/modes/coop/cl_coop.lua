@@ -55,7 +55,7 @@ function MODE:HUDPaint()
     ColorRole.a = 255 * fade
     draw.SimpleText("You are "..Rolename , "ZB_HomicideMediumLarge", sw * 0.5, sh * 0.5, ColorRole, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
 
-    local Objective = lply.PlayerClassName == "Gordon" and "Lead the resistance to victory!" or "Follow the Gordon!"
+    local Objective = lply.PlayerClassName == "Gordon" and "Lead the resistance to victory!" or "Get to the end of the map together!"
     local ColorObj = teams[0].color2
     ColorObj.a = 255 * fade
     draw.SimpleText( Objective, "ZB_HomicideMedium", sw * 0.5, sh * 0.9, ColorObj, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
@@ -98,6 +98,24 @@ hook.Add("HUDPaint", "Coop_ExitCountdown", function()
     local through, total = GetGlobalInt("coop_exit_through", 0), GetGlobalInt("coop_exit_total", 0)
     local sub = through < total and (through .. " / " .. total .. " players at the exit") or "Everyone is through"
     draw.SimpleText(sub, "ZB_InterfaceMedium", scrw * 0.5, y + h * 0.7, colSub, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+end)
+
+-- Story point: how many are there and when it goes on (server: sv_coop_story.lua)
+hook.Add("HUDPaint", "Coop_StoryPoint", function()
+    local need = GetGlobalInt("coop_story_need", 0)
+    if need <= 0 or GetGlobalFloat("coop_exit_at", 0) > CurTime() then return end
+    local ply = LocalPlayer()
+    if not IsValid(ply) or not ply:Alive() then return end
+
+    local at = GetGlobalFloat("coop_story_at", 0)
+    local left = math.max(math.ceil(at - CurTime()), 0)
+    local text
+    if GetGlobalBool("coop_story_leaving", false) then
+        text = "The team moves on in " .. left
+    else
+        text = "Story point  " .. GetGlobalInt("coop_story_here", 0) .. " / " .. need .. (at > 0 and ("   goes on in " .. left) or "")
+    end
+    draw.SimpleTextOutlined(text, "ZB_InterfaceMedium", ScrW() * 0.5, ScrH() * 0.04, colSub, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER, 1, colBack)
 end)
 
 -- First map: rebels wait on the platform (server: sv_coop_wait.lua)

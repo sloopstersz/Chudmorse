@@ -937,10 +937,12 @@ local function WatchSuit()
     end
 end
 
---;; ---------- story points: most of the team has to get there ----------
--- One-shot triggers that move the story on (scenes, scripted moves, doors, teleports) are taken over:
--- they fire once Gordon or enough living survivors have been inside (zb_coop_story_percent), one after the other
--- is fine, and the rest are teleported to them.
+--;; ---------- story points ----------
+-- One-shot triggers that move the story on (scenes, scripted moves, doors, teleports) are taken over. They go off when
+-- enough living survivors have been inside (zb_coop_story_percent), one after the other is fine, or zb_coop_story_wait
+-- seconds after the first one. Everybody counts the same, Gordon too.
+-- Nobody is teleported. Where the rest would be shut out (a door closes, a lift or train leaves) they are told
+-- WARN_TIME seconds before. Whoever does not make it uses !stuck, which takes them to the team.
 S.Gates = S.Gates or {}
 local Gates = S.Gates
 
@@ -959,17 +961,28 @@ local STORY_INPUT = {
     func_movelinear = {open = true, close = true},
 }
 
-local function MovesStory(outputs, wanted, depth, seen)
+-- Whoever is not there by then is left behind.
+local SHUT = {close = true, lock = true, toggle = true}
+local RIDE = {startforward = true, startbackward = true, resume = true, toggle = true}
+local LEAVES = {
+    func_door = SHUT, func_door_rotating = SHUT, prop_door_rotating = SHUT,
+    func_tracktrain = RIDE,
+    func_movelinear = {open = true, close = true},
+}
+local WARN_TIME = 6
+
+local function MovesStory(outputs, wanted, depth, seen, inputs)
+    inputs = inputs or STORY_INPUT
     for _, out in ipairs(outputs or {}) do
         if wanted[out.low] then
             local part = string.Explode(string.find(out.value, "\27", 1, true) and "\27" or ",", string.lower(out.value))
             local name, input = part[1] or "", part[2] or ""
             for _, ent in ipairs(name ~= "" and ents.FindByName(name) or {}) do
                 local class = ent:GetClass()
-                if STORY_INPUT[class] and STORY_INPUT[class][input] then return true end
+                if inputs[class] and inputs[class][input] then return true end
                 if class == "logic_relay" and input == "trigger" and depth < 4 and not seen[ent] then
                     seen[ent] = true
-                    if MovesStory(ent.CoopOutputs, RELAY, depth + 1, seen) then return true end
+                    if MovesStory(ent.CoopOutputs, RELAY, depth + 1, seen, inputs) then return true end
                 end
             end
         end
@@ -985,7 +998,10 @@ local function BuildGates()
         -- Players only. Triggers for NPCs, physics, vehicles or with a filter stay with the engine.
         if flags % 2 == 1 and flags % 4 < 2 and flags % 128 < 32 and flags % 1024 < 512 and (trigger.Coop_filtername or "") == ""
             and not S.NeverWait(trigger) and MovesStory(trigger.CoopOutputs, TOUCH, 0, {}) then
-            Gates[trigger] = {on = (trigger.Coop_startdisabled or "0") == "0", been = {}}
+            Gates[trigger] = {
+                on = (trigger.Coop_startdisabled or "0") == "0", been = {},
+                leaves = S.Together(trigger) ~= nil or MovesStory(trigger.CoopOutputs, TOUCH, 0, {}, LEAVES),
+            }
             trigger:SetTrigger(false)
         end
     end
@@ -1012,95 +1028,130 @@ local function Crossed(from, to, mins, maxs)
     return false
 end
 
--- Teleport everyone who has not been at the story point to somebody who has.
-local function BringRest(gate, alive, near)
-    local anchor
+-- Remember who the team went on without, for !stuck. there = the players who made it, cut = there is no way to walk after them.
+function S.LeftBehind(alive, there, cut)
     for _, ply in ipairs(alive) do
-        if gate.been[ply] and not IsValid(ply.FakeRagdoll) and not ply:InVehicle() and ply:OnGround()
-            and (not anchor or gate.been[ply] > gate.been[anchor]) then anchor = ply end
-    end
-    if not anchor then return false end -- all of them are mid-air or lying down: look again in a moment
-    local pos, yaw, slot = anchor:GetPos(), anchor:EyeAngles().y, 0
-    for _, ply in ipairs(alive) do
-        -- Somebody already next to them does not need it.
-        if not gate.been[ply] and (near or Body(ply):GetPos():DistToSqr(pos) > 250 * 250) then
-            slot = slot + 1
-            S.Bring(ply, pos, slot, yaw)
-            ply:ChatPrint("[CO-OP] The story moved on, so you were brought to the team.")
+        if not there[ply] then
+            ply.CoopBehind = {with = there, cut = cut or (ply.CoopBehind and ply.CoopBehind.cut) or false}
+            if cut then ply:ChatPrint("[CO-OP] You were left behind. Type !stuck to get to the team.") end
         end
     end
-    return true
 end
 
--- Everyone onto one small spot (a lift). Team mates do not block each other.
-local function Gather(alive, spot, mins, maxs)
-    local slot = 0
-    for _, ply in ipairs(alive) do
-        if IsValid(ply.FakeRagdoll) or not C.InHull(ply:GetPos(), mins, maxs) then
-            slot = slot + 1
-            S.Bring(ply, spot + Angle(0, slot * 72, 0):Forward() * 10, 0)
+-- Somebody to put them next to: one who was there, else anybody who is not behind as well.
+local function Teammate(ply)
+    local best, rank = nil, -1
+    for _, other in player.Iterator() do
+        if other ~= ply and C.IsFriendly(other) and not S.IsWaiting(other) and not other.CoopBehind
+            and not IsValid(other.FakeRagdoll) and not other:InVehicle() and other:OnGround() then
+            local at = ply.CoopBehind.with[other]
+            local r = at and (isnumber(at) and at or 1) or 0
+            if r > rank then best, rank = other, r end
         end
     end
+    return best
+end
+
+hook.Add("PlayerDeath", "Coop_LeftBehind", function(ply) ply.CoopBehind = nil end)
+hook.Add("PreCleanupMap", "Coop_LeftBehind", function()
+    for _, ply in player.Iterator() do ply.CoopBehind = nil end
+end)
+
+-- The small line on everybody's screen (cl_coop.lua). Only sent when it changes.
+local shown = ""
+local function Show(here, need, at, leaving)
+    local key = here .. " " .. need .. " " .. math.Round(at) .. " " .. tostring(leaving)
+    if key == shown then return end
+    shown = key
+    SetGlobalInt("coop_story_here", here)
+    SetGlobalInt("coop_story_need", need)
+    SetGlobalBool("coop_story_leaving", leaving)
+    SetGlobalFloat("coop_story_at", at)
 end
 
 local lastPos = {}
 local function WatchGates()
-    if not next(Gates) then return end
-    local alive, pos = {}, {}
+    if not next(Gates) then Show(0, 0, 0, false) return end
+    local now = CurTime()
+    local alive, pos, able = {}, {}, {}
     for _, ply in player.Iterator() do
         if C.IsFriendly(ply) and not S.IsWaiting(ply) then
             alive[#alive + 1] = ply
             pos[ply] = Body(ply):GetPos()
+            -- Nobody waits for somebody who is unconscious.
+            if not (ply.organism and ply.organism.otrub) then able[ply] = true end
         end
     end
 
+    local best -- the point to show: the one that goes off next
     for trigger, gate in pairs(Gates) do
         if not IsValid(trigger) then
             Gates[trigger] = nil
         elseif gate.on and #alive > 0 then
             local mins, maxs = trigger:WorldSpaceAABB()
-            local here, new, gordon = 0, nil, false
+            local here, total, new = 0, 0, nil
+            local together = S.Together(trigger)
             for _, ply in ipairs(alive) do
+                -- A platform only takes who is standing on it right now.
+                if isvector(together) and gate.been[ply] and not C.InHull(pos[ply], mins, maxs) then gate.been[ply] = nil end
                 if not gate.been[ply] and Crossed(lastPos[ply] or pos[ply], pos[ply], mins, maxs) then
-                    gate.been[ply] = CurTime()
+                    gate.been[ply] = now
+                    ply.CoopBehind = nil -- caught up
                     new = ply
                 end
                 if gate.been[ply] then
                     here = here + 1
-                    if ply.PlayerClassName == "Gordon" then gordon = true end -- he decides for everyone
                     gate.who = IsValid(gate.who) and gate.who:Alive() and gate.who or ply
                 end
+                if gate.been[ply] or able[ply] then total = total + 1 end
             end
-            -- On the first map the others join in further on, so what lies before that is up to Gordon.
-            local single = not C.WaitForAll(2) or S.OnlyGordons((mins + maxs) / 2)
-            local enough = here > 0 and (single or gordon or C.Enough(here, #alive, true))
-            local together = S.Together(trigger)
-            if enough and isvector(together) then
-                Gather(alive, together, mins, maxs)
-            elseif enough and not single and here < #alive then
-                gate.since = gate.since or CurTime()
-                if not BringRest(gate, alive, together) and CurTime() - gate.since < 5 then enough = false end
-            end
-            if enough then
-                Gates[trigger] = nil
-                FireOutputs(trigger.CoopOutputs, TOUCH, new or gate.who, trigger)
-                SafeRemoveEntityDelayed(trigger, 0.1) -- what trigger_once does
-            elseif new and not single then
-                PrintMessage(HUD_PRINTCENTER, "Story point: " .. here .. " / " .. #alive .. " players")
+
+            if here == 0 then
+                gate.first, gate.leaveAt, gate.since = nil, nil, nil
+            else
+                gate.first = gate.first or now
+                -- On the first map the others join in further on, so what lies before that is up to whoever rides the train.
+                local single = not C.WaitForAll(2) or S.OnlyGordons((mins + maxs) / 2)
+                local need, wait = together and total or C.StoryNeeds(total), C.StoryWait()
+                local goesAt = wait > 0 and gate.first + wait or 0
+                local enough = single or gate.leaveAt ~= nil or here >= need or (goesAt > 0 and now >= goesAt)
+
+                if enough and not single and gate.leaves and here < #alive then
+                    if not gate.leaveAt then
+                        gate.leaveAt = now + WARN_TIME
+                        for _, ply in ipairs(alive) do
+                            if not gate.been[ply] then ply:ChatPrint("[CO-OP] The team is moving on in " .. WARN_TIME .. " seconds. If you do not make it, type !stuck.") end
+                        end
+                    end
+                    if now < gate.leaveAt then enough = false end
+                end
+
+                if enough then
+                    Gates[trigger] = nil
+                    if not single then S.LeftBehind(alive, gate.been, gate.leaves) end
+                    FireOutputs(trigger.CoopOutputs, TOUCH, new or gate.who, trigger)
+                    SafeRemoveEntityDelayed(trigger, 0.1) -- what trigger_once does
+                elseif not single then
+                    local at = gate.leaveAt or goesAt
+                    if not best or (gate.leaveAt and not best.leaving) or (at > 0 and (best.at == 0 or at < best.at) and (gate.leaveAt ~= nil) == best.leaving) then
+                        best = {here = here, need = need, at = at, leaving = gate.leaveAt ~= nil}
+                    end
+                end
             end
         end
     end
+    if best then Show(best.here, best.need, best.at, best.leaving) else Show(0, 0, 0, false) end
     lastPos = pos
 end
 
 timer.Create("Coop_StoryGates", 0.1, 0, function()
-    if not Active() or (zb.ROUND_STATE ~= 0 and zb.ROUND_STATE ~= 1) or (S.GatesFrom or 0) > CurTime() then return end
+    if not Active() or (zb.ROUND_STATE ~= 0 and zb.ROUND_STATE ~= 1) or (S.GatesFrom or 0) > CurTime() then Show(0, 0, 0, false) return end
     WatchGates()
 end)
 
 --;; ---------- stuck players ----------
--- "!stuck": puts one player at the next story point, or at the exit when there is none left. It still takes
--- enough of the team to set the point off, so nobody can rush the story alone.
+-- "!stuck": takes somebody the team went on without to the team. Everybody else is put at the next story point, or at
+-- the exit when there is none left. It still takes enough of the team to set the point off.
 local cvStuck = CreateConVar("zb_coop_stuck_cooldown", "60", FCVAR_ARCHIVE, "Seconds before a player can use !stuck again in CO-OP", 0, 600)
 
 -- Somewhere inside the box a player can stand.
@@ -1142,8 +1193,23 @@ function S.Unstick(ply)
     for _, f in pairs(Fights) do
         if f.target == ply then return false, "Not while a story character is after you." end
     end
+    local behind = ply.CoopBehind
+    local mate = behind and Teammate(ply)
+    if mate and mate:GetPos():DistToSqr(Body(ply):GetPos()) < 250 * 250 then mate = nil end -- already with them
+    if mate and behind.cut then -- no waiting time for this
+        ply.CoopStuckNext = math.min(ply.CoopStuckNext or 0, CurTime())
+    end
+
     local left = math.ceil((ply.CoopStuckNext or 0) - CurTime())
     if left > 0 then return false, "You can do that again in " .. left .. " seconds." end
+
+    if mate then
+        if not behind.cut then ply.CoopStuckNext = CurTime() + cvStuck:GetFloat() end
+        ply.CoopBehind = nil
+        S.Bring(ply, mate:GetPos(), math.random(1, 8), mate:EyeAngles().y)
+        for _, gate in pairs(Gates) do gate.been[ply] = gate.been[ply] or gate.been[mate] end -- no walking back for those
+        return true, "the team"
+    end
 
     local pos, exit = NextPoint(ply)
     if not pos then return false, "There is no story point to go to right now." end

@@ -707,6 +707,7 @@ function SWEP:FireBullet()
 
 	local trace
 	local dir = ang:Forward()
+	if SERVER and isnpc and hg.NPCAim then dir = hg.NPCAim(owner, dir) end -- sv_npcaim.lua
 	if isply then
 		//print(gun:GetAngles(), dir, owner.offsetView)
 		local dist, point = util.DistanceToLine(pos, pos - dir * 50, owner:EyePos())

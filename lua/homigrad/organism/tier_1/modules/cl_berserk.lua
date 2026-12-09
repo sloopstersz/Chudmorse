@@ -36,7 +36,15 @@ local path = CreateClientConVar("berserk_path", "sound/zbattle/pharmacia.mp3", t
 
 hook.Add("RenderScreenspaceEffects", "berserkEffect", function()
 	local organism = lply:Alive() and lply.organism
-	
+
+	-- The Neighbor has the strength without the trip. Until it is out of his blood, not just until the class changes.
+	if organism and lply.PlayerClassName == "neighbor" then
+		hg.neighborFury = true
+	elseif !organism or (organism.berserk or 0) < 0.0001 then
+		hg.neighborFury = false
+	end
+	if hg.neighborFury then organism = false end
+
 	if !organism then
 		hg.underberserk = false
 		hg.underberserk2 = false

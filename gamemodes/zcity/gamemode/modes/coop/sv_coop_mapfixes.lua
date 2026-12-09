@@ -149,8 +149,8 @@ end)
 -- pass:   characters that are never solid to players
 -- nowait: triggers that fire something whose name starts like this go off for the first player
 -- keys:   changed settings of map entities
--- together: story points that shut a door or leave with whoever is there. true = everyone who is not there is
---           brought, even from right outside; a spot = everyone is put on that spot
+-- together: story points that shut a door or leave with whoever is there. They want everybody, but wait no longer than
+--           !storywait. A spot instead of true = a platform: only who is standing on it counts
 -- protect: things with names starting like this cannot be damaged by players
 -- nudge:  somebody standing at pos for too long: fire this again
 local FIXES = {

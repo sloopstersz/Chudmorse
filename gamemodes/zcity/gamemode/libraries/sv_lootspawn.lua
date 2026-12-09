@@ -207,9 +207,12 @@ function hg.GenerateLoot(ply,ent,func)
 	end
 
 	local traitor_opened = IsValid(ply) and ply.isTraitor
-	local low_karma_player = IsValid(ply) and (ply.Karma < 70)
-	local very_low_karma_player = IsValid(ply) and (ply.Karma < 30)
-	local high_karma_player = IsValid(ply) and (ply.Karma >= zb.MaxKarma)
+	-- No karma yet (database still loading) or a box broken by an NPC was an error, and the box stayed empty.
+	if IsValid(ply) and not ply:IsPlayer() then ply = nil end
+	local karma = IsValid(ply) and tonumber(ply.Karma) or 100
+	local low_karma_player = IsValid(ply) and (karma < 70)
+	local very_low_karma_player = IsValid(ply) and (karma < 30)
+	local high_karma_player = IsValid(ply) and (karma >= zb.MaxKarma)
 	local on_ground = not IsValid(ply)
 
 	local time = CurTime() - (zb.ROUND_START or CurTime())

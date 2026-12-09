@@ -746,6 +746,7 @@ if SERVER then
 	end
 
 	hook.Add( "OnEntityCreated", "xdebc_vj_barricade_damage_only", function( ent )
+		if !ent:IsNPC() then return end
 		timer.Simple( 0.1, function()
 			xdebc_SetVJDamageOnly( ent )
 		end )

@@ -2,26 +2,62 @@ local CurTime, timer, math, table, Angle, Vector, IsValid, LerpAngle, LerpVector
 local math_random, math_Rand = math.random, math.Rand
 
 --\\ Lootable npcs
-	local lootNPCs = { --// Loot goes here (you need to add npc here to enable NPC organism functionality)
-		["npc_metropolice"] = {
-			"weapon_hg_stunstick",
-			"weapon_medkit_sh",
-			"weapon_bandage_sh",
-			"weapon_handcuffs",
-			"weapon_walkie_talkie"
-		},
-		["npc_combine_s"] = {
-			"weapon_combatknife",
-			"weapon_hg_hl2nade_tpik",
-			"weapon_bandage_sh",
-			"weapon_handcuffs"
-		},
-		["npc_citizen"] = {
-			"weapon_smallconsumable",
-			"weapon_bandage_sh",
-			"weapon_painkillers"
-		}
+	-- {chance, item}. Also used for containers in CO-OP (modes/coop/sv_coop_supplies.lua).
+	hg.MedicalLoot = { --// Everything here treats the organism
+		{16, "weapon_bandage_sh"},
+		{10, "weapon_bigbandage_sh"},
+		{10, "weapon_painkillers"},
+		{9, "weapon_medkit_sh"},
+		{9, "weapon_tourniquet"},
+		{8, "weapon_splint"},
+		{6, "weapon_bloodbag"},
+		{4, "weapon_morphine"},
+		{4, "weapon_antidepressants"},
+		{3, "weapon_naloxone"},
+		{3, "weapon_mannitol"},
+		{3, "weapon_thiamine"},
+		{3, "weapon_betablock"},
+		{3, "weapon_needle"},
+		{2, "weapon_adrenaline"},
+		{1, "weapon_defibrillator"},
 	}
+	hg.EverydayLoot = {
+		{14, "weapon_smallconsumable"},
+		{12, "weapon_bigconsumable"},
+		{8, "weapon_ducttape"},
+		{6, "weapon_pocketknife"},
+		{6, "weapon_hammer"},
+		{5, "weapon_walkie_talkie"},
+		{4, "weapon_matches"},
+		{3, "weapon_hg_crowbar"},
+	}
+
+	--// What else is on the body, besides medical items. NPCs with the organism system that are not listed use hg.EverydayLoot.
+	local bodyLoot = {
+		["npc_metropolice"] = {{10, "weapon_hg_stunstick"}, {8, "weapon_handcuffs"}, {8, "weapon_walkie_talkie"}, {4, "weapon_pocketknife"}, {4, "weapon_smallconsumable"}},
+		["npc_combine_s"] = {{10, "weapon_combatknife"}, {7, "weapon_hg_hl2nade_tpik"}, {8, "weapon_handcuffs"}, {5, "weapon_walkie_talkie"}},
+	}
+
+	local function Pick(list)
+		local total = 0
+		for _, e in ipairs(list) do total = total + e[1] end
+		local roll = math_Rand(0, total)
+		for _, e in ipairs(list) do
+			roll = roll - e[1]
+			if roll <= 0 then return e[2] end
+		end
+		return list[1][2]
+	end
+
+	-- 1 or 2 medical items and 1 to 3 others. The same thing twice counts once.
+	function hg.NPCBodyLoot(class)
+		local items = {}
+		for _ = 1, math_random(1, 2) do items[Pick(hg.MedicalLoot)] = true end
+		for _ = 1, math_random(1, 3) do items[Pick(bodyLoot[class] or hg.EverydayLoot)] = true end
+		return items
+	end
+
+	local lootNPCs = {["npc_metropolice"] = true, ["npc_combine_s"] = true, ["npc_citizen"] = true} --// these get an organism the moment they spawn
 
 	local funcspawnNPCs = { --// Custom on NPC spawn function goes here
 		["npc_combine_s"] = function(ent)
@@ -87,7 +123,7 @@ local math_random, math_Rand = math.random, math.Rand
 
 	hook.Add("CreateEntityRagdoll", "npcloot", function(ent, rag)
 		local class = ent:GetClass()
-		local loot = lootNPCs[class]
+		local loot = lootNPCs[class] or ent.organism ~= nil -- the others: modes/coop/sv_coop_combine.lua
 
 		rag:SetCollisionGroup(COLLISION_GROUP_WEAPON)
 		if IsValid(ent) and IsValid(rag) and ent:IsNPC() and loot then
@@ -100,7 +136,8 @@ local math_random, math_Rand = math.random, math.Rand
 		
 				hook.Run("RagdollDeath", ent, rag)
 		
-				table.Merge(zb.net.list[rag], zb.net.list[ent])
+				zb.net.list[rag] = zb.net.list[rag] or {}
+				table.Merge(zb.net.list[rag], zb.net.list[ent] or {})
 		
 				newOrg.alive = false
 				newOrg.owner = rag
@@ -111,15 +148,15 @@ local math_random, math_Rand = math.random, math.Rand
 				ent.organism = nil
 			end
 
-			rag.armors = ent.armors
-			
-			for k, wep in pairs(loot) do
+			-- Without a list nothing can be taken from the body. Citizens never had one.
+			rag.armors = ent.armors or {}
+			rag:SetNetVar("Armor", rag.armors)
+
+			for wep in pairs(hg.NPCBodyLoot(class)) do
 				local weapon = weapons.Get(wep)
-				if rag.inventory.Weapons and rag.inventory.Weapons[wep] then return end
-				rag.inventory.Weapons = rag.inventory.Weapons or {}
-				rag.inventory.Weapons[wep] = weapon and weapon.GetInfo and weapon:GetInfo() or true
-				rag:SetNetVar("Inventory", rag.inventory)
+				if weapon then rag.inventory.Weapons[wep] = weapon.GetInfo and weapon:GetInfo() or true end
 			end
+			rag:SetNetVar("Inventory", rag.inventory)
 
 			if nameNPCs[class] then
 				ent:SetNWString("PlayerName", nameNPCs[class][1])
@@ -349,6 +386,7 @@ local math_random, math_Rand = math.random, math.Rand
 		["npc_antlion_grub"] = 20,
 	}
 	hook.Add("OnEntityCreated", "toughnpcs", function(ent)
+		if not npcToBuff[ent:GetClass()] then return end
 		timer.Simple(0.2, function()
 			if hg_toughnpcs:GetBool() and IsValid(ent) and ent:IsNPC() and npcToBuff[ent:GetClass()] then
 				ent:SetHealth(npcToBuff[ent:GetClass()])

@@ -3915,6 +3915,7 @@ if SERVER then
     end)
 
     hook.Add("OnEntityCreated", "HGAmmo_MergeSetup", function(ent)
+        if string.sub(ent:GetClass(), 1, 9) ~= "ent_ammo_" then return end
         timer.Simple(0, function()
             HGAmmo_SetupMerge(ent)
         end)

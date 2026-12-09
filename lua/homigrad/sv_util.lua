@@ -64,7 +64,9 @@ local function setBloodonSpawn( ent )
 end
 
 hook.Add( "PlayerSpawn", "ResponsiveHits_PlayerSpawn", setBloodonSpawn )
+-- Chudmorse: the OnEntityCreated hooks here look at the class first. They used to start a timer each for everything that spawned.
 hook.Add( "OnEntityCreated", "ResponsiveHits_OnEntityCreated", function( ent )
+    if not ent:IsNPC() then return end
     timer.Simple( 0, function()
         if not IsValid( ent ) then return end
         if not ent:IsNPC() then return end
@@ -74,14 +76,14 @@ end )
 
 --; npc_sniper prikols. check this shit: https://developer.valvesoftware.com/wiki/Npc_sniper
 hook.Add( "OnEntityCreated", "SniperShit", function( ent )
+	if ent:GetClass() ~= "npc_sniper" then return end
 	timer.Simple( 0, function()
 		if not IsValid( ent ) then return end
 		if ent:GetClass() ~= "npc_sniper" then return end
 		
 		--;; Stupid flags 
-		ent:SetKeyValue( "misses", "0" )  
-		ent:SetKeyValue( "PaintInterval", "0.1" ) 
-		ent:SetKeyValue( "PaintIntervalVariance", "0" ) 
+		-- How long the laser is on you and how many shots go wide first: see sv_npcaim.lua (!combineaccuracy)
+		hg.SetSniperAim( ent )
 		
 		local flags = 65536 + 1048576 + 2097152  
 		ent:SetKeyValue( "spawnflags", tostring(flags) )
@@ -96,6 +98,7 @@ hook.Add( "OnEntityCreated", "SniperShit", function( ent )
 end )
 
 hook.Add( "OnEntityCreated", "HelicopterGunshipInit", function( ent )
+	if ent:GetClass() ~= "npc_helicopter" and ent:GetClass() ~= "npc_combinegunship" then return end
 	timer.Simple( 0.1, function()
 		if not IsValid( ent ) then return end
 		
@@ -890,6 +893,7 @@ function hgBlastThatDoor(ent, vel) -- taken from JMod
 end
 
 hook.Add( "OnEntityCreated", "VechicleChairs", function( ent )
+	if not ent:IsVehicle() then return end
 	timer.Simple(0.1,function()
 		if IsValid(ent) and ent:IsVehicle() and ent.IsValidVehicle and ent:IsValidVehicle() then
 			if ent:IsVehicle() and ent.IsValidVehicle and ent:IsValidVehicle() and ent.SetVehicleEntryAnim then
@@ -1251,18 +1255,58 @@ hook.Add("PreCleanupMap","ReplaceEntCD",function()
 	fuckingwait = CurTime() + 5
 end)
 
+local function ReplaceEntity(ent, entclass, replacmentEnt)
+	local owner = ent:GetOwner()
+	local entPos = ent:GetPos()
+	local entAngles = ent:GetAngles()
+	local phys = ent:GetPhysicsObject()
+	local vel = IsValid(phys) and phys:GetVelocity() or ent:GetVelocity()
+	local forNPC = TrackedEntsNpc[entclass]
+
+	if IsValid(owner) and owner:IsNPC() and entclass ~= "npc_grenade_frag" then
+		SafeRemoveEntity(ent)
+		if forNPC and bit.band(owner:CapabilitiesGet(), CAP_USE_WEAPONS) == CAP_USE_WEAPONS then owner:Give(forNPC[math.random(#forNPC)]) end
+		return
+	end
+
+	local Replacment = ents.Create(replacmentEnt)
+	if not IsValid(Replacment) then return end -- keep the original rather than nothing
+	SafeRemoveEntity(ent)
+
+	Replacment:SetPos(entPos)
+	Replacment:SetAngles(entAngles)
+	Replacment.IsSpawned = true
+	Replacment.init = true
+	Replacment:Spawn()
+	Replacment.owner = owner
+	Replacment.IsSpawned = true
+	Replacment.init = true
+	Replacment:SetCollisionGroup(COLLISION_GROUP_WEAPON)
+	hook.Run("ZB_EntReplaced", ent, Replacment)
+
+	local phys = Replacment:GetPhysicsObject()
+	if IsValid(phys) then phys:SetVelocity(vel) end
+
+	if entclass == "npc_grenade_frag" then Replacment.timer = CurTime() end
+end
+
 hook.Add( "OnEntityCreated", "ReplaceEnt", function( ent )
 	hook.Run("ZB_OnEntCreated",ent)
 	if OverrideWeaponSpawn then return end
-	
+
+	local entclass = ent:GetClass()
+	if not TrackedEnts[entclass] and not TrackedEntsHalfLife[entclass] and not string.find(entclass, "prop_", 1, true) then return end
+
 	timer.Simple(fuckingwait > CurTime() and 5 or 0,function()
-		if ( not IsValid(ent) or (not TrackedEnts[ ent:GetClass() ] and not TrackedEntsHalfLife[ ent:GetClass() ] and not TrackedModels[ent:GetModel()]) ) then return end
-		if TrackedModels[string.lower(ent:GetModel())] and not (string.find(ent:GetClass(),"prop_") and not (game.GetMap() == "ttt_clue_2022" and string.lower(ent:GetModel()) == "models/props_canal/mattpipe.mdl") and not ent.notprop) then
+		if not IsValid(ent) then return end
+		local model = string.lower(ent:GetModel() or "")
+		local byModel = TrackedModels[model]
+		if not TrackedEnts[entclass] and not TrackedEntsHalfLife[entclass] and not TrackedModels[ent:GetModel() or ""] then return end
+		if byModel and not (string.find(entclass,"prop_") and not (game.GetMap() == "ttt_clue_2022" and model == "models/props_canal/mattpipe.mdl") and not ent.notprop) then
 			return
 		end
 
-		local entclass = ent:GetClass()
-		local replacmentEnt = (CurrentRound and CurrentRound().name == "coop" and TrackedEntsHalfLife[ entclass ] or TrackedEnts[ entclass ]) or TrackedModels[string.lower(ent:GetModel())]
+		local replacmentEnt = (CurrentRound and CurrentRound().name == "coop" and TrackedEntsHalfLife[ entclass ] or TrackedEnts[ entclass ]) or byModel
 
 		if istable(replacmentEnt) then replacmentEnt = table.Random(replacmentEnt) end
 
@@ -1272,60 +1316,13 @@ hook.Add( "OnEntityCreated", "ReplaceEnt", function( ent )
 
 		if replacmentEnt == entclass then return end
 		if not replacmentEnt or replacmentEnt == "" then return end
-		if not IsValid(ent) then return end
 
+		-- Chudmorse: an error in here used to leave OverrideWeaponSpawn on, and then nothing on the map was replaced
+		-- any more.
 		OverrideWeaponSpawn = true
-		local owner = ent.GetOwner and ent:GetOwner()
-		local entPos = ent:GetPos()
-		local entAngles = ent:GetAngles()
-		local phys = ent:GetPhysicsObject()
-		local vel = ent:GetVelocity()
-
-		if IsValid(phys) then
-			vel = phys:GetVelocity()
-		end
-
-		SafeRemoveEntity(ent)
-
-		if owner and owner:IsNPC() and ent:GetClass() ~= "npc_grenade_frag" then
-			local replacmentEntNpc = TrackedEntsNpc[ entclass ][math.random( #TrackedEntsNpc[ entclass ] )]
-			local cap = owner:CapabilitiesGet()
-			if bit.band(cap, CAP_USE_WEAPONS) != CAP_USE_WEAPONS then OverrideWeaponSpawn = false return end
-			owner:Give(replacmentEntNpc)
-			OverrideWeaponSpawn = false
-			return
-		end
-
-		local Replacment = ents.Create(replacmentEnt)
-
-		if not IsValid(Replacment) then
-			OverrideWeaponSpawn = false
-			return
-		end
-
-		Replacment:SetPos(entPos)
-		Replacment:SetAngles(entAngles)
-		Replacment.IsSpawned = true
-		Replacment.init = true
-		Replacment:Spawn()
-		if owner then
-			Replacment.owner = owner
-		end
-		Replacment.IsSpawned = true
-		Replacment.init = true
-		Replacment:SetCollisionGroup(COLLISION_GROUP_WEAPON)
-		hook.Run("ZB_EntReplaced", ent, Replacment)
-
-		local phys = Replacment:GetPhysicsObject()
-		if IsValid(phys) then
-			phys:SetVelocity(vel)
-		end
-
-		if ent:GetClass() == "npc_grenade_frag" then
-			Replacment.timer = CurTime()
-		end
-
+		local ok, err = pcall(ReplaceEntity, ent, entclass, replacmentEnt)
 		OverrideWeaponSpawn = false
+		if not ok then ErrorNoHalt("[Loot] could not replace " .. entclass .. ": " .. tostring(err) .. "\n") end
 	end)
 end )
 
@@ -1906,18 +1903,4 @@ if !istable(gmnetwork) and util.IsBinaryModuleInstalled("network") then
 end
 
 
-hook.Add("SetupMove", "AntiCrouchSpam", function(ply, mvd, cmd) -- на самом деле довольно безполезная херня просто нельзя спамить присядом лол
-	if !ply:Alive() or !hg.GetCurrentCharacter( ply ):IsPlayer() then return end
-
-	ply.OldCrouchState = ply.OldCrouchState or false
-	local ducking = mvd:KeyDown( IN_DUCK )
-	local time = CurTime()
-
-	if ply.CrouchCD and ply.CrouchCD > time then
-		mvd:RemoveKeys( IN_DUCK )
-	elseif ply.OldCrouchState != ducking and !ducking then
-		ply.CrouchCD = time + 0.35
-	end
-
-	ply.OldCrouchState = ducking
-end)
+-- AntiCrouchSpam is in movement/sh_inertia.lua: it has to run on the client too, or crouching rubber-bands.

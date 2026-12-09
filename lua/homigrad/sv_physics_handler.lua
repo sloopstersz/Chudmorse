@@ -31,6 +31,7 @@ local CrazyPhysTrusthold = 500
 hook.Add("OnCrazyPhysics", "stop_physics", function(ent, phys)
 	if CrazyPhysTime < CurTime() then
 		CrazyPhysTime = CurTime() + 1
+		CrazyPhysPerSec = 0 -- was never reset: after 500 in total, however far apart, physics froze and the map restarted
 	end
 	CrazyPhysPerSec = CrazyPhysPerSec + 1
 

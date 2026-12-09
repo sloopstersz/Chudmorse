@@ -1,10 +1,12 @@
 --;; ===================================
---;; CO-OP: Combine, Metrocops and citizens who are not part of the story use the organism the way players do (server)
+--;; NPCs use the organism the way players do (server)
+--;; CO-OP: Combine, Metrocops and citizens who are not part of the story. Switch: "ulx combineorganism" (!combineorganism)
+--;; All other modes: every human NPC, from Half-Life 2 and from add-ons (VJ Base and so on).
+--;; Switch: "ulx npcorganism" (!npcorganism)
 --;; - same organs, armor, limb strength and limits as a player in Combine gear; engine health plays no part
 --;; - everything that stuns or knocks down a player (hg.Fake, hg.StunPlayer, hg.LightStunPlayer) works on them
 --;; - pain, shock or blackout drops them as a ragdoll; they get back up if they recover
 --;; - ruined arms spoil their aim or make them drop the gun
---;; Admins switch it with "ulx combineorganism" (!combineorganism).
 --;; Off = the old behaviour: they have an organism, but die the moment they would fall over.
 --;; ===================================
 hg.NPCOrganism = hg.NPCOrganism or {}
@@ -12,8 +14,33 @@ local N = hg.NPCOrganism
 
 local enabled = CreateConVar("zb_coop_combine_organism", "1", FCVAR_ARCHIVE + FCVAR_NOTIFY, "Combine and ordinary citizens in CO-OP use the full organism system like players", 0, 1)
 
+local outside = CreateConVar("zb_npc_organism", "1", FCVAR_ARCHIVE + FCVAR_NOTIFY, "Human NPCs use the full organism system like players in every mode except CO-OP, which has zb_coop_combine_organism", 0, 1)
+
 -- People only: the organs, bones and limbs are those of a human body.
 local CLASSES = {npc_combine_s = true, npc_metropolice = true, npc_citizen = true}
+
+-- In CO-OP these are story characters. Everywhere else they are people like the rest.
+local OTHERS = {npc_alyx = true, npc_barney = true, npc_breen = true, npc_eli = true, npc_fisherman = true, npc_gman = true,
+    npc_kleiner = true, npc_magnusson = true, npc_monk = true, npc_mossman = true, npc_odessa = true}
+
+-- Add-on NPCs count when their model has a human skeleton.
+local BONES = {"ValveBiped.Bip01_Pelvis", "ValveBiped.Bip01_Spine2", "ValveBiped.Bip01_Head1", "ValveBiped.Bip01_R_Hand", "ValveBiped.Bip01_R_Foot"}
+local function IsHuman(npc)
+    if not npc:IsNPC() then return false end
+    local class = npc:GetClass()
+    if CLASSES[class] or OTHERS[class] then return true end
+    if not npc:IsScripted() then return false end
+    local model = npc:GetModel() or ""
+    if model == "" then return false end
+    if npc.hgHumanModel ~= model then
+        npc.hgHumanModel, npc.hgHuman = model, true
+        for _, bone in ipairs(BONES) do
+            if not npc:LookupBone(bone) then npc.hgHuman = false break end
+        end
+    end
+    return npc.hgHuman
+end
+
 local INCAPACITATED_TIME = 25 -- same as players: unconscious with no way back
 local MAX_DOWN_TIME = 60      -- nobody lies around forever, the story may be waiting for them to die
 local MIN_DOWN_TIME = 3
@@ -21,8 +48,16 @@ local MIN_DOWN_TIME = 3
 N.Down = N.Down or {}
 local Down = N.Down
 
+-- Does this kind of NPC have the full organism in the mode that is running?
+local function Wanted(npc)
+    if not IsValid(npc) then return false end
+    local class = npc:GetClass()
+    if zb.CoopCampaign.IsActive() then return enabled:GetBool() and CLASSES[class] == true end
+    return outside:GetBool() and IsHuman(npc) -- on purpose whatever hg_noorganismnpcs says, as in CO-OP
+end
+
 function N.Uses(npc)
-    return enabled:GetBool() and IsValid(npc) and CLASSES[npc:GetClass()] and npc.organism ~= nil and not npc.organism.godmode and zb.CoopCampaign.IsActive()
+    return Wanted(npc) and npc.organism ~= nil and not npc.organism.godmode
 end
 
 -- They need an organism even when hg_noorganismnpcs is on or they were made before this round.
@@ -31,25 +66,24 @@ local GEAR = {
     npc_metropolice = {torso = "metrocop_armor", head = "metrocop_helmet"},
 }
 function N.Ensure(npc)
-    if not enabled:GetBool() or not IsValid(npc) or not CLASSES[npc:GetClass()] or not zb.CoopCampaign.IsActive() then return end
+    if not Wanted(npc) then return end
     if npc.organism or npc:Health() <= 0 or Down[npc] then return end
     hg.organism.Add(npc)
     hg.organism.Clear(npc.organism)
     npc.organism.fakePlayer = true
-    npc.organism.godmode = hg.CoopStory.IsStory(npc) or nil -- story characters cannot be hurt
+    npc.organism.godmode = zb.CoopCampaign.IsActive() and hg.CoopStory.IsStory(npc) or nil -- story characters cannot be hurt
     npc.organism.CantCheckPulse = npc:GetClass() == "npc_combine_s"
     npc.armors = table.Copy(GEAR[npc:GetClass()] or {})
     npc:SyncArmor()
 end
 
 hook.Add("OnEntityCreated", "Coop_CombineOrganism", function(ent)
-    if not IsValid(ent) or not CLASSES[ent:GetClass()] then return end
-    timer.Simple(0.1, function() N.Ensure(ent) end)
+    if not IsValid(ent) or not ent:IsNPC() then return end
+    timer.Simple(0.2, function() N.Ensure(ent) end)
 end)
 timer.Create("Coop_CombineOrganism", 2, 0, function()
-    if not enabled:GetBool() or not zb.CoopCampaign.IsActive() then return end
-    for class in pairs(CLASSES) do
-        for _, npc in ipairs(ents.FindByClass(class)) do N.Ensure(npc) end
+    for _, npc in ipairs(ents.FindByClass("npc_*")) do
+        if not npc.organism then N.Ensure(npc) end
     end
 end)
 
@@ -217,6 +251,7 @@ function N.Think(npc, org, dt)
     end
     npc.CoopAim = npc.CoopAim or npc:GetCurrentWeaponProficiency()
     local shaky = right or left or (org.pain or 0) > 30 or (org.disorientation or 0) > 1
+    npc.hgShaky = shaky or nil -- sv_npcaim.lua
     local want = shaky and WEAPON_PROFICIENCY_POOR or npc.CoopAim
     if npc:GetCurrentWeaponProficiency() ~= want then npc:SetCurrentWeaponProficiency(want) end
 end
@@ -273,6 +308,7 @@ hook.Add("InitPostEntity", "Coop_CombineStun", WrapAll) -- in case one of them w
 function N.PostDamage(ent, org, dmg, amount)
     local npc = ent:IsNPC() and ent or ent.NPCBody
     if not IsValid(npc) or org.npcDying or not N.Uses(npc) then return end
+    org.hgNextThink = 0 -- do not wait for their next turn
 
     local attacker = dmg:GetAttacker()
     if IsValid(attacker) and attacker ~= npc then org.npcAttacker = attacker end
@@ -331,9 +367,11 @@ hook.Add("PreCleanupMap", "Coop_CombineBody", function()
 end)
 
 -- Switched off while some are down: give them back to the engine.
-cvars.AddChangeCallback("zb_coop_combine_organism", function(_, _, new)
-    if tobool(new) then return end
+local function Off()
     for npc, d in pairs(Down) do
-        if not d.dying then N.StandUp(npc) end
+        if not d.dying and not Wanted(npc) then N.StandUp(npc) end
     end
-end, "Coop_CombineOrganism")
+end
+cvars.AddChangeCallback("zb_coop_combine_organism", Off, "Coop_CombineOrganism")
+cvars.AddChangeCallback("zb_npc_organism", Off, "Coop_CombineOrganism")
+

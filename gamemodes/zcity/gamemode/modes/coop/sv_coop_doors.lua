@@ -3,8 +3,9 @@
 --;; Half-Life 2 shuts many doors the moment the character leading you has walked through, e.g. the vending
 --;; machine at Kleiner's lab (d1_trainstation_05). One player right behind them makes it, a team does not.
 --;; So when the map closes a door with a friendly character on the far side and the team still on this side:
---;; - the door waits until enough living survivors are through (zb_coop_story_percent)
---;; - then the rest are brought along and it closes as the map wanted
+--;; - the door waits until everybody is through, GRACE seconds after enough of them are (zb_coop_story_percent),
+--;;   or STRAGGLERS seconds after the first one. Then it closes as the map wanted
+--;; - whoever is left uses !stuck to get to the team
 --;; ===================================
 hg = hg or {}
 hg.CoopStory = hg.CoopStory or {}
@@ -16,7 +17,8 @@ local cvHold = CreateConVar("zb_coop_hold_doors", "1", FCVAR_ARCHIVE, "Doors tha
 local LEADER_RANGE = 400  -- how far from the door the character may be when it closes
 local TEAM_RANGE = 900    -- nobody closer than this: let it close
 local THROUGH_RANGE = 700
-local STRAGGLERS = 45     -- seconds after the first player is through before the others are brought
+local STRAGGLERS = 45     -- seconds after the first player is through before it closes anyway
+local GRACE = 10          -- seconds for the rest once enough are through
 
 local DOORS = {func_door = true, func_door_rotating = true, prop_door_rotating = true}
 local LEADERS = {
@@ -136,29 +138,28 @@ end
 local function Watch(door, h)
     local d, team = door.CoopDoor, Team()
     if #team == 0 then return end
-    local through, anchor = 0, nil
+    local through = 0
     for _, ply in ipairs(team) do
         local pos = Where(ply)
         if pos:DistToSqr(d.pos) < THROUGH_RANGE * THROUGH_RANGE then
             local there = Side(d, pos) == h.far and math.abs((pos - d.pos):Dot(d.normal)) > 40 -- clear of the doorway
             if there then h.been[ply] = true elseif Side(d, pos) ~= h.far then h.been[ply] = nil end
-            if there and not IsValid(ply.FakeRagdoll) and not ply:InVehicle() and ply:OnGround() then anchor = ply end
         end
         if h.been[ply] then through = through + 1 end
     end
     if through == 0 then return end -- nobody is through yet: closing it now would end the game here
     h.since = h.since or CurTime()
     if through < #team then
-        if not C.Enough(through, #team, true) and CurTime() - h.since < STRAGGLERS then return end
-        if not anchor then return end
-        local pos, yaw, slot = anchor:GetPos(), anchor:EyeAngles().y, 0
-        for _, ply in ipairs(team) do
-            if not h.been[ply] then
-                slot = slot + 1
-                S.Bring(ply, pos, slot, yaw)
-                ply:ChatPrint("[CO-OP] The door is closing, so you were brought to the team.")
+        local now = CurTime()
+        if not h.closeAt then
+            if not C.Enough(through, #team, true) and now - h.since < STRAGGLERS - GRACE then return end
+            h.closeAt = now + GRACE
+            for _, ply in ipairs(team) do
+                if not h.been[ply] then ply:ChatPrint("[CO-OP] The door to the team closes in " .. GRACE .. " seconds. If you do not make it, type !stuck.") end
             end
         end
+        if now < h.closeAt then return end
+        S.LeftBehind(team, h.been, true)
     end
     Shut(door)
 end

@@ -65,15 +65,7 @@ function MODE.GuiltCheck(Attacker, Victim, add, harm, amt)
     return 1.5, true
 end
 
-function MODE:GetLootTable()
-    local currentMap = zb.CoopCampaign.MapName()
-    local mapData = self.Maps[currentMap] or {PlayerEqipment = "rebel"}
-
-    local lootData = mapData.PlayerEqipment == "rebel" and self.LootTable[2] or self.LootTable[1]
-    return lootData[2] 
-end
-
-
+-- MODE:GetLootTable is in sv_coop_supplies.lua. This is the weapons, ammo and armor part of it.
 MODE.LootTable = {
 	[1] = {1, {
 		{4,"ent_ammo_9x19mmparabellum"},
@@ -120,9 +112,9 @@ MODE.LootTable = {
         {4,"weapon_akm"},
         {3,"weapon_rpk"},
         {1,"weapon_ptrd"},
-        {6,"ent_ammo_14.5x114mm"},
+        {6,"ent_ammo_14.5x114mmb32"},
         {2,"weapon_hg_rpg"},
-        {6,"ent_ammo_rpg7"},
+        {6,"ent_ammo_rpg-7projectile"},
         
         
 
@@ -133,7 +125,7 @@ MODE.LootTable = {
 
 		{5,"weapon_hg_molotov_tpik"},
 		{5,"weapon_hg_pipebomb_tpik"},
-		{5,"weapon_hg_hl2grenade"},
+		{5,"weapon_hg_hl2nade_tpik"},
 		{5,"weapon_hg_slam"},
 	}},
 }

@@ -237,6 +237,81 @@ local math_abs, math_Approach, math_AngleDifference, math_Clamp, math_cos, math_
 	end
 
 
+	--\\ Chudmorse: client and server have to come to the same result, or the player is pulled back (rubber-banding)
+		-- The client works out every move that the server has not confirmed yet again and again. Speed and inertia carry
+		-- over from move to move, so they have to start from what they were back then, not from what they are now.
+		local CARRIED = {"CurrentSpeed", "move", "was_in_speed", "lastInSpeed", "isSprintingState", "hg_WasAirborne", "hg_LastLandingTime"}
+		local HISTORY = 256
+
+		local function hg_RewindMovement(ply, number)
+			local history = ply.hg_MoveHistory
+			if not history then history = {} ply.hg_MoveHistory = history end
+			local last = ply.hg_LastMovementCommand or number - 1
+			local slot = history[number % HISTORY]
+
+			if number ~= last + 1 and slot and slot.number == number then
+				for i = 1, #CARRIED do ply[CARRIED[i]] = slot[i] end
+				ply.MovementInertia = slot.inertia and Vector(slot.inertia) or nil
+				return
+			end
+
+			if not slot then slot = {} history[number % HISTORY] = slot end
+			slot.number = number
+			for i = 1, #CARRIED do slot[i] = ply[CARRIED[i]] end
+			slot.inertia = ply.MovementInertia and Vector(ply.MovementInertia) or nil
+		end
+
+		-- What wounds, stamina, pain and so on do to the speed. The client only hears about those once a second, so the
+		-- server works it out and tells the client the number instead of both guessing.
+		local function hg_BodySpeed(org, consmul)
+			local k = math_Clamp(consmul, 0.7, 1)
+			k = k * math_Clamp((org.temperature and (1 - (org.temperature - 38) * 0.25) or 1), 0.5, 1)
+			k = k * math_Clamp((org.temperature and ((org.temperature - 35) * 0.25 + 1) or 1), 0.5, 1)
+			k = k * math_Clamp(math_Round((org.stamina and org.stamina[1] or 180), 0) / 120, hg_movement_stamina_debuff:GetFloat(), 1)
+			k = k * math_Clamp(5 / ((org.immobilization or 0) + 1), 0.25, 1)
+			k = k * math_Clamp((org.blood or 0) / 5000, 0, 1)
+			k = k * math_Clamp(10 / ((org.shock or 0) + 1), 0.25, 1)
+			k = k * (math_min(math_Round((org.adrenaline or 0), 1) / 24, 0.3) + 1)
+			k = k * math_Clamp((org.lleg and org.lleg >= 0.5 and math_max(1 - org.lleg, 0.6) or 1) * (org.rleg and org.rleg >= 0.5 and math_max(1 - org.rleg, 0.6) or 1) * (((org.analgesia or 0) * 1 + 1)), 0, 1)
+			k = k * (org.llegdislocation and 0.75 or 1) * (org.rlegdislocation and 0.75 or 1)
+			k = k * (org.pelvis == 1 and 0.4 or 1)
+			k = k * math_Clamp(20 / ((org.pain or 0) + 1), 0.01, 1)
+			return k
+		end
+
+		local function hg_SyncedBodySpeed(ply, org, consmul)
+			if CLIENT then
+				local k = ply:GetNW2Float("hg_bodyspeed", -1)
+				return k >= 0 and k or hg_BodySpeed(org, consmul)
+			end
+			local now = CurTime()
+			if not ply.hg_bodyspeed or (ply.hg_bodyspeedNext or 0) <= now then
+				ply.hg_bodyspeedNext = now + 0.1
+				local k = math_Round(hg_BodySpeed(org, consmul) * 64) / 64 -- small steps are not worth a message
+				if ply.hg_bodyspeed ~= k then
+					ply.hg_bodyspeed = k
+					ply:SetNW2Float("hg_bodyspeed", k)
+				end
+			end
+			return ply.hg_bodyspeed
+		end
+
+		-- No crouching again for a moment after standing up. The server did this alone, so every client disagreed.
+		hook.Add("SetupMove", "AntiCrouchSpam", function(ply, mv)
+			if not ply:Alive() or IsValid(ply.FakeRagdoll) then return end
+			local time, ducking = CurTime(), mv:KeyDown(IN_DUCK)
+			local first = SERVER or IsFirstTimePredicted()
+
+			if ply.hg_CrouchFrom and time > ply.hg_CrouchFrom and time < ply.hg_CrouchFrom + 0.35 then
+				mv:SetButtons(bit.band(mv:GetButtons(), bit.bnot(IN_DUCK)))
+			elseif first and ply.hg_WasDuckKey and not ducking then
+				ply.hg_CrouchFrom = time
+			end
+
+			if first then ply.hg_WasDuckKey = ducking end
+		end)
+	--//
+
 	local vomitVPAng, vecZero = Angle(1, 0, 0), Vector()
 	hook.Add("SetupMove", "HG(StartCommand)", function(ply, mv, cmd)
 		local curTime = CurTime()
@@ -310,7 +385,8 @@ local math_abs, math_Approach, math_AngleDifference, math_Clamp, math_cos, math_
 		local runnin_held = in_speed and not crouching and cmd:KeyDown(IN_FORWARD) and not moving_backwards
 		local no_jogging = hg_NoJogging(ply)
 		local command_number = cmd:CommandNumber()
-		local process_input = command_number <= 0 or command_number > (ply.hg_LastMovementCommand or -1)
+		if CLIENT and command_number > 0 then hg_RewindMovement(ply, command_number) end
+		local process_input = CLIENT or command_number <= 0 or command_number > (ply.hg_LastMovementCommand or -1)
 		if command_number > 0 then
 			delta_time = process_input and tick_interval or 0
 		end
@@ -615,23 +691,12 @@ local math_abs, math_Approach, math_AngleDifference, math_Clamp, math_cos, math_
 
 		local move = (ply.hg_isJogging and (run_speed * 0.55) or run_speed) * 1.1
 		local k = 1 * weightmul
-		k = k * math_Clamp(consmul, 0.7, 1)
-		k = k * math_Clamp((org.temperature and (1 - (org.temperature - 38) * 0.25) or 1), 0.5, 1)
-		k = k * math_Clamp((org.temperature and ((org.temperature - 35) * 0.25 + 1) or 1), 0.5, 1)
-		k = k * math_Clamp(math_Round((org.stamina and org.stamina[1] or 180), 0) / 120, hg_movement_stamina_debuff:GetFloat(), 1)
-		k = k * math_Clamp(5 / ((org.immobilization or 0) + 1), 0.25, 1)
-		k = k * math_Clamp((org.blood or 0) / 5000, 0, 1)
-		k = k * math_Clamp(10 / ((org.shock or 0) + 1), 0.25, 1)
-		k = k * (math_min(math_Round((org.adrenaline or 0), 1) / 24, 0.3) + 1)
-		k = k * math_Clamp((org.lleg and org.lleg >= 0.5 and math_max(1 - org.lleg, 0.6) or 1) * (org.lleg and org.rleg >= 0.5 and math_max(1 - org.rleg, 0.6) or 1) * ((org.analgesia * 1 + 1)), 0, 1)
-		k = k * (org.llegdislocation and 0.75 or 1) * (org.rlegdislocation and 0.75 or 1)
-		k = k * (org.pelvis == 1 and 0.4 or 1)
+		k = k * hg_SyncedBodySpeed(ply, org, consmul)
 		local carryent = ply:GetNetVar("carryent")
 		local carryent2 = ply:GetNetVar("carryent2")
 		local validCarryEnt = IsValid(carryent)
 		local validCarryEnt2 = IsValid(carryent2)
 		k = k * ((validCarryEnt or validCarryEnt2) and math_Clamp(50 / math_max(ply:GetNetVar("carrymass", 0) + ply:GetNetVar("carrymass2", 0), 1), 0.5, 1) or 1)
-		k = k * math_Clamp(20 / ((org.pain or 0) + 1), 0.01, 1)
 		//k = k * (ishgweapon(wep) and not wep:IsPistolHoldType() and not wep:ReadyStance() and 0.75 or 1)
 
 		local slwdwn = ply:GetNetVar("slowDown", 0)
@@ -765,7 +830,7 @@ local math_abs, math_Approach, math_AngleDifference, math_Clamp, math_cos, math_
 			inertia_len = inertia_len + 200 * math_Round(org.noradrenaline, 1)
 		end
 
-		if CLIENT and ply:Ping() >= 45 and ply.hg_LastLandingTime and ply.hg_LastLandingTime + 0.35 > curTime then
+		if ply:Ping() >= 45 and ply.hg_LastLandingTime and ply.hg_LastLandingTime + 0.35 > curTime then
 			inertia_len = math_min(inertia_len, run_speed * 1.1)
 		end
 		mv:SetMaxSpeed(inertia_len)

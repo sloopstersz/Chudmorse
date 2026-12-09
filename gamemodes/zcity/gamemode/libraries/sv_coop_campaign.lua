@@ -60,7 +60,7 @@ local exitTime = CreateConVar("zb_coop_exit_time", "30", FCVAR_ARCHIVE + FCVAR_N
 
 -- How many are enough. The rest are brought along.
 local waitPercent = CreateConVar("zb_coop_wait_percent", "50", FCVAR_ARCHIVE + FCVAR_NOTIFY, "CO-OP: percent of the living players that must go through the exit to start its countdown", 1, 100)
-local storyPercent = CreateConVar("zb_coop_story_percent", "50", FCVAR_ARCHIVE + FCVAR_NOTIFY, "CO-OP: percent of the living players that must reach a story point, unless Gordon does. The rest are teleported there", 1, 100)
+local storyPercent = CreateConVar("zb_coop_story_percent", "50", FCVAR_ARCHIVE + FCVAR_NOTIFY, "CO-OP: percent of the living players that must reach a story point", 1, 100)
 
 -- The default was 70. A server may have saved that, so replace it once. Whatever an admin sets later stays.
 hook.Add("InitPostEntity", "Coop_StoryPercent", function()
@@ -70,6 +70,11 @@ hook.Add("InitPostEntity", "Coop_StoryPercent", function()
         if storyPercent:GetInt() == 70 then storyPercent:SetInt(50) end
     end)
 end)
+
+-- However few come: this long after the first one got there it goes on.
+local storyWait = CreateConVar("zb_coop_story_wait", "20", FCVAR_ARCHIVE + FCVAR_NOTIFY, "CO-OP: seconds a story point waits for more players before it goes on anyway (0 = no limit)", 0, 300)
+function C.StoryWait() return storyWait:GetFloat() end
+function C.StoryNeeds(total) return math.max(math.ceil(total * storyPercent:GetFloat() / 100 - 0.001), 1) end
 
 function C.Enough(here, total, story)
     return here > 0 and here * 100 >= total * (story and storyPercent or waitPercent):GetFloat()
@@ -890,7 +895,7 @@ C.Commands.coopskip = function(ply)
     for _, other in ipairs(player.GetHumans()) do
         if C.SkipVotes[other:SteamID()] then have = have + 1 end
     end
-    local need = math.ceil(#player.GetHumans() * 0.6)
+    local need = math.ceil(#player.GetHumans() * 0.5)
     if have >= need then
         Say("Skipping to the next map.")
         C.FinishAll()

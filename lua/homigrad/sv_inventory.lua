@@ -120,7 +120,15 @@ end)
 hook.Add("PlayerAmmoChanged", "homigrad-inventory", function(ply,ammoID,oldcount,newcount)
     if not ply.inventory then return end
     ply.inventory.Ammo = ply:GetAmmo()
-    ply:SetNetVar("Inventory", ply.inventory)
+    -- Chudmorse: once per tick. A reload or a loadout changes ammo many times, and each change sent the inventory to everybody.
+    if not ply.hgInventoryQueued then
+        ply.hgInventoryQueued = true
+        timer.Simple(0, function()
+            if not IsValid(ply) then return end
+            ply.hgInventoryQueued = nil
+            if ply.inventory then ply:SetNetVar("Inventory", ply.inventory) end
+        end)
+    end
 
     if game.GetAmmoName(ammoID) == "Grenade" then
 
@@ -288,6 +296,7 @@ local functions = {
         --print(weaponIsEnt)
         if not weaponIsEnt then
             weapon = ents.Create(wep)
+            if not IsValid(weapon) then ent.inventory.Weapons[wep] = nil return end
             weapon.DontEquipInstantly = (not weapon.NoHolster) and (weapon.weaponInvCategory != 1)
             weapon.IsSpawned = true
             weapon.init = true
@@ -490,6 +499,8 @@ hook.Add("Player Think", "loot-fellows",function(ply)
         ply.keypressed = false
         return
     end
+    -- Already opened with this press. This used to send the container to everybody again in every tick the keys were down.
+    if ply.keypressed then return end
 
     if not fakeRagdoll then
         local wep = ply:GetActiveWeapon()

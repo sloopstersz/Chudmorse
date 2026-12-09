@@ -89,12 +89,18 @@ votemode:addParam{type = ULib.cmds.StringArg, completes = {"tdm", "gwars", "turf
 votemode:defaultAccess(ULib.ACCESS_ADMIN)
 votemode:help("Starts a public mode vote.")
 
+-- Settings stay the way they were set, also after a restart (libraries/sv_settings_keep.lua)
+local function Keep(var)
+    if SERVER and zb.KeepSetting then zb.KeepSetting(var) end
+end
+
 -- Combine in CO-OP: full player-style organism on/off (modes/coop/sv_coop_combine.lua)
 function ulx.combineorganism(calling_ply)
     local cvar = GetConVar("zb_coop_combine_organism")
     if not cvar then ULib.tsayError(calling_ply, "The CO-OP mode is not loaded.", true) return end
     local on = not cvar:GetBool()
     cvar:SetBool(on)
+    Keep("zb_coop_combine_organism")
     ulx.fancyLogAdmin(calling_ply, "#A turned the NPC organism system #s", on and "on" or "off")
 end
 
@@ -108,6 +114,7 @@ function ulx.gordonselfdefense(calling_ply)
     if not cvar then ULib.tsayError(calling_ply, "The CO-OP mode is not loaded.", true) return end
     local on = not cvar:GetBool()
     cvar:SetBool(on)
+    Keep("zb_coop_story_retaliate_gordon")
     ulx.fancyLogAdmin(calling_ply, "#A turned story character self-defense against Gordon #s", on and "on" or "off")
 end
 
@@ -120,6 +127,7 @@ function ulx.storyhits(calling_ply, hits)
     local cvar = GetConVar("zb_coop_story_hits")
     if not cvar then ULib.tsayError(calling_ply, "The CO-OP mode is not loaded.", true) return end
     cvar:SetInt(hits)
+    Keep("zb_coop_story_hits")
     ulx.fancyLogAdmin(calling_ply, "#A set the hits it takes to anger a story character to #i", hits)
 end
 
@@ -132,6 +140,7 @@ function ulx.storylaser(calling_ply, times)
     local cvar = GetConVar("zb_coop_story_laser_after")
     if not cvar then ULib.tsayError(calling_ply, "The CO-OP mode is not loaded.", true) return end
     cvar:SetInt(times)
+    Keep("zb_coop_story_laser_after")
     if times == 0 then
         ulx.fancyLogAdmin(calling_ply, "#A turned the story character laser off")
     else
@@ -156,7 +165,7 @@ end
 
 local stuck = ulx.command("CO-OP", "ulx stuck", ulx.stuck, "!stuck")
 stuck:defaultAccess(ULib.ACCESS_ALL)
-stuck:help("Stuck in CO-OP? Takes you to the next story point.")
+stuck:help("Stuck or left behind in CO-OP? Takes you to the team, or to the next story point.")
 
 -- The campaign itself (libraries/sv_coop_campaign.lua)
 local function Campaign(name, help, access)
@@ -170,7 +179,7 @@ local function Campaign(name, help, access)
     cmd:help(help)
     return cmd
 end
-Campaign("coopskip", "Vote to skip to the next CO-OP map. Needs 60% of the players.", ULib.ACCESS_ALL)
+Campaign("coopskip", "Vote to skip to the next CO-OP map. Needs half of the players.", ULib.ACCESS_ALL)
 Campaign("coopnext", "Skips to the next CO-OP map right away.", ULib.ACCESS_ADMIN)
 Campaign("coopreset", "Clears the saved CO-OP campaign. The next one starts from chapter 1.", ULib.ACCESS_ADMIN)
 Campaign("freeman", "Makes a player Gordon Freeman in CO-OP. Dead, or no round running: on the next CO-OP map.", ULib.ACCESS_ADMIN)
@@ -181,7 +190,9 @@ Campaign("coopstart", "Starts the CO-OP campaign at a chapter.", ULib.ACCESS_ADM
 
 -- Every other CO-OP setting. {command, console variable, what it is, default, lowest, highest}; no default = on/off switch
 local COOP_SETTINGS = {
-    {"storypercent", "zb_coop_story_percent", "percent of living players needed at a story point without Gordon", 50, 1, 100},
+    {"combineaccuracy", "zb_combine_accuracy", "Combine accuracy in percent (100 = never misses its aim, 0 = very bad)", 35, 0, 100},
+    {"storypercent", "zb_coop_story_percent", "percent of living players needed at a story point", 50, 1, 100},
+    {"storywait", "zb_coop_story_wait", "seconds a story point waits for more players before it goes on anyway (0 = no limit)", 20, 0, 300},
     {"exitpercent", "zb_coop_wait_percent", "percent of living players needed at the exit", 50, 1, 100},
     {"exittime", "zb_coop_exit_time", "seconds on the exit countdown", 30, 5, 300},
     {"coopwait", "zb_coop_wait_for_all", "waiting for the team (2 = story points and exits, 1 = exits, 0 = off)", 2, 0, 2},
@@ -191,6 +202,7 @@ local COOP_SETTINGS = {
     {"storymovedamage", "zb_coop_story_move_damage", "damage of a story character's martial arts move", 40, 0, 200},
     {"maxpossess", "zb_coop_maxpossesses", "NPCs a dead player may take over per round", 3, 1, 100},
     {"storydefense", "zb_coop_story_retaliate", "story characters fighting back"},
+    {"npcorganism", "zb_npc_organism", "the organism system for human NPCs outside CO-OP"},
     {"gordonspeak", "hg_gordon_speak", "Gordon speaking (voice chat, text chat and phrases)"},
     {"holddoors", "zb_coop_hold_doors", "doors staying open until the team is through"},
     {"mapevents", "zb_coop_map_transition", "map events for arriving from the previous map"},
@@ -207,10 +219,12 @@ for _, s in ipairs(COOP_SETTINGS) do
         if not cvar then ULib.tsayError(calling_ply, "The CO-OP mode is not loaded.", true) return end
         if default then
             cvar:SetInt(value)
+            Keep(var)
             ulx.fancyLogAdmin(calling_ply, "#A set " .. what .. " to #i", value)
         else
             local on = not cvar:GetBool()
             cvar:SetBool(on)
+            Keep(var)
             ulx.fancyLogAdmin(calling_ply, "#A turned " .. what .. " #s", on and "on" or "off")
         end
     end
@@ -222,6 +236,15 @@ for _, s in ipairs(COOP_SETTINGS) do
         cmd:help("Switches on or off: " .. what .. ".")
     end
     cmd:defaultAccess(ULib.ACCESS_ADMIN)
+end
+
+-- Changes made in the server console are kept too.
+if SERVER then
+    hook.Add("InitPostEntity", "Coop_KeepSettings", function()
+        if not zb.WatchSetting then return end
+        for _, s in ipairs(COOP_SETTINGS) do zb.WatchSetting(s[2]) end
+        for _, var in ipairs({"zb_coop_story_hits", "zb_coop_story_laser_after", "zb_coop_combine_organism", "zb_coop_story_retaliate_gordon"}) do zb.WatchSetting(var) end
+    end)
 end
 
 -- For finding out why a map stopped.
@@ -278,4 +301,4 @@ if SERVER then
 end
 
 if SERVER then ulx.convar("votemodeSuccessratio", "0.5", _, ULib.ACCESS_ADMIN) end
-if SERVER then ulx.convar("votemodeMinvotes", "3", _, ULib.ACCESS_ADMIN) end
+if SERVER then ulx.convar("votemodeMinvotes", "3", _, ULib.ACCESS_ADMIN) end

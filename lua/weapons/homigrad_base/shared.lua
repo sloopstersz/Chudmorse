@@ -254,8 +254,11 @@ if CLIENT then
 		end
 	end)
 else
+	-- Chudmorse: every gun that was made or removed sent the whole list to everybody. At round start that was hundreds
+	-- of lists. One list per quarter of a second is enough.
 	function hg.SyncWeapons()
-		SetNetVar("weapons",hg.weapons)
+		if timer.Exists("hg_SyncWeapons") then return end
+		timer.Create("hg_SyncWeapons", 0.25, 1, function() SetNetVar("weapons", hg.weapons) end)
 	end
 end
 

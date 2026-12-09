@@ -11,6 +11,7 @@ end
 
 local hook_Run = hook.Run
 hook.Add("OnEntityCreated", "bull_add", function(npc)
+	if not npc:IsNPC() then return end
 	timer.Simple(0, function()
 		if IsValid(npc) then
 			if npc:IsNPC() or string.Explode( "_" , npc:GetClass() ) == "terminator" then

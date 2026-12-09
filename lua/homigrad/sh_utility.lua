@@ -1452,6 +1452,7 @@ local IsValid = IsValid
 			if ent:GetClass() == "npc_turret_floor" and IsValid(ent:GetEnemy()) and ent:GetEnemy():GetClass() == "npc_bullseye" and IsValid(ent:GetEnemy().rag) then
 				bullet.Dir = (ent:GetEnemy().rag:GetBonePosition(ent:GetEnemy().rag:LookupBone("ValveBiped.Bip01_Spine1")) + VectorRand(-20, 20) - bullet.Src):GetNormalized()
 			end
+			if SERVER and hg.NPCAim then bullet.Dir = hg.NPCAim(ent, bullet.Dir) end -- sv_npcaim.lua
 			bullet.AmmoType = tbl.AmmoType or bullet.AmmoType
 			if bullet.AmmoType then 
 				bullet.Damage = (hg.ammotypeshuy[bullet.AmmoType] and hg.ammotypeshuy[bullet.AmmoType].BulletSettings.Damage or game.GetAmmoPlayerDamage(game.GetAmmoID(bullet.AmmoType)))// * npcs[ent:GetClass()].multi

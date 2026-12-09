@@ -969,6 +969,9 @@ hook.Add("Org Think", "Main", function(owner, org, timeValue)
 
 		if isPly and alive then
 			send_organism(org, owner)
+		elseif not isPly then
+			-- Nothing ever cleared this for bodies and NPCs, so each of them sent its wounds to everybody for good.
+			owner.fullsend = nil
 		end
 	end
 end)

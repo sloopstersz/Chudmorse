@@ -64,7 +64,8 @@ hook.Add("PostPlayerDeath", "homigrad-organism", function(ply)
 
 		hook.Run("RagdollDeath", ply, ragdoll)
 
-		table.Merge(zb.net.list[ragdoll], zb.net.list[ply])
+		zb.net.list[ragdoll] = zb.net.list[ragdoll] or {}
+		table.Merge(zb.net.list[ragdoll], zb.net.list[ply] or {})
 
 		newOrg.alive = false
 		newOrg.owner = ragdoll
@@ -79,39 +80,80 @@ hook.Add("PostPlayerDeath", "homigrad-organism", function(ply)
 end)
 
 local tickrate = 1 / 10
-local delay = 0
-local time, mulTime, start
 local CurTime = CurTime
 local SysTime = SysTime
-timer.Create("homigrad-organism", tickrate, 0, function()
-	time = CurTime()
-	local tickrate2 = tickrate// / math.max(game.GetTimeScale(), 0.01)
-	//print(delay ,time + tickrate)
-	if delay + tickrate2 > time then return end
 
-	delay = time
+-- Chudmorse: every organism on the map used to be worked out in the same tick, ten times a second, bodies and unhurt
+-- soldiers included. That was a spike every 0.1 s. Now each one has its own turn:
+-- players and anyone who is hurt 10x a second as before, unhurt NPCs 2x, bodies 5x and later 2x.
+-- The time that has passed is handed on, so bleeding and healing are as fast as before.
+local function Bleeding(org)
+	return (org.bleed or 0) > 0 or (org.internalBleed or 0) > 0 or (org.wounds and next(org.wounds) ~= nil) or (org.arterialwounds and next(org.arterialwounds) ~= nil)
+end
 
-	if not start then
-		start = SysTime()
-		return
+local function Interval(owner, org)
+	if owner:IsPlayer() then return tickrate end
+	if owner:IsNPC() then
+		if org.npcKnocked or org.otrub or org.fake or (org.pain or 0) > 0.5 or (org.shock or 0) > 0.5 or Bleeding(org) or IsValid(owner.FakeRagdoll) then return tickrate end
+		return 0.5
 	end
-	
-	local sysTime = SysTime()
-	mulTime = (sysTime - start) * game.GetTimeScale()
+	org.hgBodySince = org.hgBodySince or CurTime()
+	if CurTime() - org.hgBodySince < 45 or owner:GetVelocity():LengthSqr() > 400 then return 0.2 end
+	return 0.5
+end
 
-	start = sysTime
-	for owner, org in pairs(hg.organism.list) do -- теперь ясно почему от трупов лагает...
-		if not IsValid(owner) or org.owner ~= owner then hg.organism.list[owner] = nil continue end
-		if not istable(org.o2) then hg.organism.EnsureO2(org) end
-		if org.godmode then continue end
-		if hg.IsJuggernautHP and hg.IsJuggernautHP(owner) then
+local function ThinkOrganism(owner, org, dt)
+	if not istable(org.o2) then hg.organism.EnsureO2(org) end
+	if hg.IsJuggernautHP and hg.IsJuggernautHP(owner) then
 		hg.UpdateJuggernautHP(owner, org)
 	else
 		if ZZUpdateZombieOrganism then ZZUpdateZombieOrganism(owner, org) end
-		hook_Run("Org Think", owner, org, mulTime)
-        if ZZUpdateZombieOrganism then ZZUpdateZombieOrganism(owner, org) end
+		hook_Run("Org Think", owner, org, dt)
+		if ZZUpdateZombieOrganism then ZZUpdateZombieOrganism(owner, org) end
 	end
+end
+
+local due = {}
+timer.Create("homigrad-organism", 0, 0, function()
+	local now = CurTime()
+	local count = 0
+
+	-- Collected first: people die in here, and their bodies are added to the list.
+	for owner, org in pairs(hg.organism.list) do
+		if not IsValid(owner) or org.owner ~= owner then
+			hg.organism.list[owner] = nil
+		elseif not org.godmode then
+			local nextThink = org.hgNextThink
+			if not nextThink then
+				org.hgNextThink = now + math.Rand(0, tickrate) -- spread them out
+			elseif nextThink <= now then
+				count = count + 1
+				due[count] = owner
+			end
+		end
 	end
+
+	for i = 1, count do
+		local owner = due[i]
+		due[i] = nil
+		local org = hg.organism.list[owner]
+		if org and IsValid(owner) and org.owner == owner then
+			local sysTime = SysTime()
+			local dt = org.hgLastThink and math.min(sysTime - org.hgLastThink, 1) * game.GetTimeScale() or tickrate
+			org.hgLastThink = sysTime
+			-- Keep the rhythm, but do not try to catch up after a hang.
+			local interval = Interval(owner, org)
+			org.hgNextThink = math.max((org.hgNextThink or now) + interval, now + interval * 0.5)
+			-- One broken organism must not stop everybody after it.
+			ProtectedCall(function() ThinkOrganism(owner, org, dt) end)
+		end
+	end
+end)
+
+-- Somebody who was left alone until now and gets hit is looked at right away.
+hook.Add("PostEntityTakeDamage", "homigrad-organism-wake", function(ent)
+	local org = ent.organism
+	if org and not ent:IsPlayer() then org.hgNextThink = 0 end
 end)
 
 local lastcall = SysTime()
