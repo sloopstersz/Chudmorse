@@ -66,7 +66,6 @@ local function ForceApplyAppearance(ply, tbl, noModelChange)
         headcrabzombie = true,
         metrocop = true,
         nationalguard = true,
-        neighbor = true,
         police = true,
         rebel = true,
         refugee = true,
@@ -106,8 +105,8 @@ local function ForceApplyAppearance(ply, tbl, noModelChange)
 
     tbl.AAttachmentColors = tbl.AAttachmentColors or {}
     local accessoriesOnly = shouldUseAccessoriesOnly(ply)
-    -- Gordon and the Neighbor wear nothing of the player's own. Their hats and gloves used to arrive a moment after he was dressed.
-    if accessoriesOnly and (ply.PlayerClassName == "Gordon" or ply.PlayerClassName == "neighbor") then
+    -- Gordon wears nothing of the player's own. Their hats and gloves used to arrive a moment after he was dressed.
+    if accessoriesOnly and ply.PlayerClassName == "Gordon" then
         tbl = table.Copy(tbl)
         tbl.AAttachments, tbl.ABodygroups = {}, {}
     end

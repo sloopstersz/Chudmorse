@@ -65,7 +65,16 @@ end
 function WS.GetSelectedWeapon()
     if not IsValid( LocalPlayer() ) or not LocalPlayer():Alive() then return end
     local Weapons = WS.GetWeaponTable( LocalPlayer() )
-    return Weapons[WS.SelectedSlot] and Weapons[WS.SelectedSlot][WS.SelectedSlotPos] or Weapons[WS.LastSelectedSlot][WS.LastSelectedSlotPos] or Weapons[0][0]
+    local sel = Weapons[WS.SelectedSlot] and Weapons[WS.SelectedSlot][WS.SelectedSlotPos]
+    if IsValid(sel) then return sel end
+    local last = Weapons[WS.LastSelectedSlot] and Weapons[WS.LastSelectedSlot][WS.LastSelectedSlotPos]
+    if IsValid(last) then return last end
+    -- first weapon there is
+    for i = 0, 5 do
+        for _, wep in pairs(Weapons[i]) do
+            if IsValid(wep) then return wep end
+        end
+    end
 end
 
 function WS.GetWeaponTable( ply )
@@ -78,7 +87,8 @@ function WS.GetWeaponTable( ply )
     table.sort(WeaponsGet, function(a, b) return (a.SlotPos or 0) > (b.SlotPos or 0) end)
 
     for k,wep in ipairs(WeaponsGet) do
-        local tTbl = FormatedTable[wep.Slot or 0]
+        -- weapons from other addons can use slots past 5 (or none): keep them in 0-5 like the arc selector does
+        local tTbl = FormatedTable[math.Clamp(math.floor(tonumber(wep.Slot) or 0), 0, 5)]
         local iMinPos = math.min( (wep.SlotPos and wep.SlotPos) or 1, ((#tTbl or 0) + 1)) - 1
         local iPos = tTbl[ iMinPos ] and #tTbl + 1 or iMinPos
         tTbl[ iPos ] = wep

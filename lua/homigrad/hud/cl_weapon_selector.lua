@@ -649,27 +649,48 @@ end
 
 -- Settings > "Classic weapon selector": 1 = the old card selector (cl_weapon_selector_classic.lua)
 local classicVar = CreateClientConVar("hg_weaponselector_classic", "0", true, false, "Use the old card weapon selector instead of the arc", 0, 1)
+local classicBroken = 0
 local function Classic()
     local c = hg.WeaponSelectorClassic
+    if classicBroken > CurTime() then return nil end
     return classicVar:GetBool() and c and c.WeaponSelectorDraw and c or nil
+end
+
+-- If the classic selector errors, report it once and use the arc for a few seconds, so there's always a selector.
+local reported = false
+local function RunClassic(fn, ...)
+    local ok, a = pcall(fn, ...)
+    if ok then return true, a end
+    classicBroken = CurTime() + 5
+    if not reported then
+        reported = true
+        ErrorNoHalt("[Classic weapon selector] " .. tostring(a) .. "\n")
+    end
+    return false
 end
 
 hook.Add("PlayerBindPress", "WeaponSelector_PlayerBindPress", function(ply, key, pressed)
     local c = Classic()
-    if c then return c.ChangeSelectionWep(ply, key) end
+    if c then
+        local ok, ret = RunClassic(c.ChangeSelectionWep, ply, key)
+        if ok then return ret end
+    end
     return WS.ChangeSelectionWep(ply, key)
 end)
 hook.Add("HUDPaint", "WeaponSelector_Draw", function()
     local c = Classic()
     if c then
         WS.Show, WS.Open = 0, false
-        return c.WeaponSelectorDraw(LocalPlayer())
+        if RunClassic(c.WeaponSelectorDraw, LocalPlayer()) then return end
     end
     WS.WeaponSelectorDraw(LocalPlayer())
 end)
 hook.Add("StartCommand", "WeaponSelector_StartCommand", function(ply, cmd)
     local c = Classic()
-    if c then return c.SetActuallyWeapon(ply, cmd) end
+    if c then
+        local ok, ret = RunClassic(c.SetActuallyWeapon, ply, cmd)
+        if ok then return ret end
+    end
     return WS.SetActuallyWeapon(ply, cmd)
 end)
 

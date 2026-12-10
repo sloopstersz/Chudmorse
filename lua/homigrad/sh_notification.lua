@@ -179,8 +179,6 @@ if CLIENT then
 	end
 
 	local function CreateNotificationBerserk(msg, showTimer, clr)
-		if hg.neighborFury then return end
-
 		if hg_furcity:GetBool() or lply.PlayerClassName == "furry" then
 			msg = hg.FurrifyPhrase(msg) -- uhhhh... hate to break it to you but-
 		end
