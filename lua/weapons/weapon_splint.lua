@@ -409,9 +409,12 @@ SWEP.SplintHealTime = 45       -- seconds for a splinted limb to heal from Splin
 local hg_healanims = ConVarExists("hg_healanims") and GetConVar("hg_healanims") or CreateConVar("hg_healanims", 0, FCVAR_REPLICATED + FCVAR_ARCHIVE, "Toggle heal/food animations", 0, 1)
 
 -- bandage viewmodel for drawing/holding, EFT viewmodel while applying
+-- On the medical base like the other medical items, so it is synced the same way, and splinting somebody else
+-- shows no animation (the hands stay on the hold rig).
 function SWEP:PlayAnim(anim, ...)
-	self.WorldModelReal = (anim == "use") and self.SplintUseViewModel or self.SplintHoldViewModel
-	local base = weapons.GetStored("weapon_tpik_base")
+	local hidden = hg.TPIKMedShouldHideAnim and hg.TPIKMedShouldHideAnim(self, anim)
+	self.WorldModelReal = (anim == "use" and not hidden) and self.SplintUseViewModel or self.SplintHoldViewModel
+	local base = weapons.GetStored("weapon_tpik_med_base")
 	if base and base.PlayAnim then return base.PlayAnim(self, anim, ...) end
 end
 

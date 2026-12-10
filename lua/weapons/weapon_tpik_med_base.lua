@@ -79,6 +79,64 @@ SWEP.modelscale2 = 1
 
 -- Medical TPIK base (ported from judge). Kept separate from weapon_tpik_base so
 -- grenades / slam / handcuffs etc. keep using Chudmorse's original base.
+-- Healing somebody else plays no hand animation: the "use" animation keeps its timing (doses, sounds, callbacks),
+-- but the hands just stay in their idle. A weapon can set SWEP.ShowAnimHealingOthers = true to keep it.
+-- Local functions, not SWEP methods: weapon_bandage_sh borrows this base's functions without inheriting from it.
+local function IsHealingSomeoneElse(self)
+	if self.GetHealingOther and self:GetHealingOther() then return true end
+	local owner, target = self:GetOwner(), self.bandageTPIKTarget
+	return IsValid(owner) and IsValid(target) and target ~= owner
+		and hg.GetCurrentCharacter(target) ~= hg.GetCurrentCharacter(owner)
+end
+
+local function ShouldHideAnim(self, anim)
+	if self.ShowAnimHealingOthers or anim ~= "use" then return false end
+	if self._nextAnimHidden ~= nil then return self._nextAnimHidden end -- what the server decided (SyncNetAnim)
+	if self._hiddenUse and self.anim == "use" then return true end -- the same injection going back to idle
+	return IsHealingSomeoneElse(self) and true or false
+end
+
+-- for weapons that pick their animation model themselves (revive syringe, splint)
+hg.TPIKMedShouldHideAnim = ShouldHideAnim
+
+-- Animations reach the clients as one NW2 string (instead of a one-off net message), so whoever comes into view,
+-- joins late, or gets the weapon a moment after the message still sees the right animation at the right point.
+local NET_ANIM = "hgMedAnim"
+local function n2s(x) return x == nil and "" or string.format("%.4f", x) end
+local function b2s(x) return x == nil and "" or (x and "1" or "0") end
+local function s2n(s) return s ~= "" and tonumber(s) or nil end
+local function s2b(s) if s == "" then return nil end return s == "1" end
+
+local function SyncNetAnim(self)
+	local data = self:GetNW2String(NET_ANIM, "")
+	if data == "" or data == self._appliedNetAnim then return end
+	local owner = self:GetOwner()
+	if not IsValid(owner) or owner:GetActiveWeapon() ~= self or not IsValid(self:GetWM()) then return end
+	self._appliedNetAnim = data
+
+	local p = string.Explode("|", data)
+	local anim, time, cycling, callback, reverse = p[2], s2n(p[3] or ""), s2b(p[4] or ""), p[5], s2b(p[6] or "")
+	local startCycle, endCycle, endTime, hidden = s2n(p[7] or ""), s2n(p[8] or ""), s2n(p[9] or ""), p[10] == "1"
+	if not anim or anim == "" then return end
+	-- an animation that is already over plays its end, without running its callback a second time
+	if callback == "" or (endTime and endTime <= CurTime() and not cycling) then callback = nil end
+
+	self._nextAnimHidden = hidden
+	self:PlayAnim(anim, time, cycling, callback, reverse, nil, startCycle, endCycle, endTime)
+	self._nextAnimHidden = nil
+end
+
+if CLIENT then
+	-- your own medical item stays in step even while it is not being drawn
+	hook.Add("Think", "hg_tpik_med_anim_sync", function()
+		local ply = LocalPlayer()
+		local wep = IsValid(ply) and ply:GetActiveWeapon()
+		if IsValid(wep) and wep.GetNW2String and (wep.isTPIKBase or wep.BandageTPIK) and wep:GetNW2String(NET_ANIM, "") ~= "" then
+			SyncNetAnim(wep)
+		end
+	end)
+end
+
 hg.GetTPIKCharacter = hg.GetTPIKCharacter or function(owner)
 	if not IsValid(owner) then return end
 
@@ -126,6 +184,7 @@ if CLIENT then
         end
 
         self.worldModel:SetNoDraw(true)
+        SyncNetAnim(self)
         if IsValid(owner) and (not owner.shouldTransmit or owner.NotSeen) then return end
         if not IsValid(owner) and (not self.shouldTransmit or self.NotSeen) then return end
 
@@ -141,7 +200,21 @@ if CLIENT then
 
         if (IsValid(owner)) and (ent == owner or hg.KeyDown(owner,IN_USE) or (owner:GetNetVar("lastFake",0) > CurTime())) then
             local timing = 0
-            if not self.cycling then
+            if self.animHidden then
+				-- healing somebody else: the hands stay in their idle, on the idle's own clock
+				local idle = self.AnimList and self.AnimList["idle"]
+				local seqId = WorldModel:LookupSequence(idle and idle[1] or "idle")
+				if seqId and seqId >= 0 and WorldModel:GetSequence() ~= seqId then WorldModel:SetSequence(seqId) end
+				local clock = self._idleClock
+				local dur = math.max(clock and clock[2] or (idle and idle[2]) or 1, 0.001)
+				local base = clock and (clock[1] - clock[2]) or 0
+				WorldModel:SetCycle(((CurTime() - base) % dur) / dur)
+				if self.callback and self.animtime and self.animtime <= CurTime() then
+					local cb = self.callback
+					self.callback = nil
+					cb(self)
+				end
+            elseif not self.cycling then
 				local animtime = self.animtime or CurTime()
 				local animspeed = math.max(self.animspeed or 1, 0.001)
                 timing = (1 - math.Clamp((animtime - CurTime()) / animspeed,0,1))
@@ -611,22 +684,14 @@ function SWEP:PlayAnim(anim,time,cycling,callbackFuncName,reverse,sendtoclient,s
     if SERVER then
 		endTime = endTime or (CurTime() + (time or (self.AnimList[anim] and self.AnimList[anim][2]) or 1))
         sendtoclient = true
-        net.Start("hg_tpik_med_anim")
-            local netTbl = {
-                anim = anim,
-                time = time,
-                cycling = cycling,
-                callback = callbackFuncName,
-				reverse = reverse,
-				startCycle = startCycle,
-				endCycle = endCycle,
-				endTime = endTime
-            }
-            net.WriteTable(netTbl) 
-		local owner = self:GetOwner()
-		net.WriteEntity(owner)
-		net.WriteString(self:GetClass())
-		net.SendPVS(IsValid(owner) and owner:GetPos() or self:GetPos())
+		local hidden = ShouldHideAnim(self, anim)
+		self._hiddenUse = (anim == "use" and hidden) or nil
+		self.animHidden = hidden
+		self._netAnimCount = (self._netAnimCount or 0) + 1
+		self:SetNW2String(NET_ANIM, table.concat({
+			self._netAnimCount, anim, n2s(time), b2s(cycling), isstring(callbackFuncName) and callbackFuncName or "",
+			b2s(reverse), n2s(startCycle), n2s(endCycle), n2s(endTime), hidden and "1" or "0",
+		}, "|"))
 
         local tAnim = self.AnimList[anim] or {}
         --self:GetWM():SetSequence(tAnim[1] or anim)
@@ -681,6 +746,46 @@ function SWEP:PlayAnim(anim,time,cycling,callbackFuncName,reverse,sendtoclient,s
     self.tries = 10
 
     local mdl = self:GetWM()
+	local hidden = ShouldHideAnim(self, anim)
+	local wasHidden = self.animHidden
+	if hidden then
+		-- keep the idle's clock running, so the hands don't jump when the hidden animation starts or ends
+		if not wasHidden and self.anim == "idle" and self.animtime and self.animspeed then
+			self._idleClock = {self.animtime, self.animspeed}
+		end
+		self._hiddenUse = anim == "use" or nil
+		self.animHidden = true
+		local tAnim = self.AnimList[anim] or {}
+		self.seq = tAnim[1] or anim
+		self.anim = anim
+		self.animtime = endTime or (CurTime() + (time or tAnim[2] or 1))
+		self.animspeed = time or tAnim[2] or 1
+		if cycling ~= nil then self.cycling = cycling else self.cycling = tAnim[3] ~= nil and tAnim[3] end
+		if reverse ~= nil then self.reverseanim = reverse else self.reverseanim = tAnim[4] ~= nil and tAnim[4] end
+		self.animStartCycle = startCycle
+		self.animEndCycle = endCycle
+		self.callback = nil
+		if not reverse and (self[callbackFuncName] or tAnim[5]) then self.callback = self[callbackFuncName] or tAnim[5] end
+		return
+	end
+	self._hiddenUse = nil
+	self.animHidden = false
+	if wasHidden and anim == "idle" and self._idleClock and not time then
+		-- back from a hidden animation: the idle carries on where it was
+		local tAnim = self.AnimList[anim] or {}
+		if mdl:GetModel() ~= self.WorldModelReal then mdl:SetModel(self.WorldModelReal) end
+		self.seq = tAnim[1] or anim
+		self.anim = anim
+		mdl:SetSequence(self.seq)
+		self.animtime, self.animspeed = self._idleClock[1], self._idleClock[2]
+		self.cycling = true
+		self.reverseanim = false
+		self.animStartCycle, self.animEndCycle = nil, nil
+		self.callback = nil
+		self._idleClock = nil
+		return
+	end
+	self._idleClock = nil
 	local previousHiddenBones
 	if self.anim ~= anim and (self.AnimBlendTime or 0) > 0 then
 		local hiddenBones = self.GetHideMeshBones and self:GetHideMeshBones() or self.HideMeshBones

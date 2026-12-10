@@ -185,7 +185,9 @@ function SWEP:GetCurrentAnimCycle(curTime)
 end
 
 function SWEP:PlayAnim(anim, ...)
-	self:SetInjectorAnimModel(anim)
+	-- injecting somebody else shows no animation: the hands stay on the idle rig (weapon_tpik_med_base)
+	local hidden = hg.TPIKMedShouldHideAnim and hg.TPIKMedShouldHideAnim(self, anim)
+	self:SetInjectorAnimModel(hidden and "idle" or anim)
 	return self.BaseClass.PlayAnim(self, anim, ...)
 end
 
