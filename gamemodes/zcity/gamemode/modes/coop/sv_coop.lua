@@ -315,15 +315,7 @@ function MODE:GiveEquipment()
         local gordon, newGordon = zb.CoopCampaign.PickGordon()
         hg.CoopStory.BeginWait(gordon) -- first map: everyone else starts on the platform
 
-        -- Players with a rebel loadout go first, so their chosen class is still free (sh_chud_rebel_loadout.lua).
-        self.SniperCount = 0
-        local order = hg.RebelLoadout and hg.RebelLoadout.Order(players)
-        if not order then
-            order = table.Copy(players)
-            table.Shuffle(order)
-        end
-
-        for _, ply in ipairs(order) do
+        for _, ply in RandomPairs(players) do
             local pos = self:GetPlySpawn(ply)
             
             if not ply:Alive() then continue end
@@ -400,7 +392,6 @@ function MODE:GiveEquipment()
                             ply:SetPlayerClass("Refugee", {bNoEquipment = true})
                         else
                             ply:SetPlayerClass(savedPlayerClass or "Rebel", {bNoEquipment = true})
-                            ply.RebelClass = "grenadier" -- class buffs (sh_rebel.lua) carry over with the gear
                         end
                         zb.GiveRole(ply, "Grenadier", clr_grenadier)
                     else
@@ -412,7 +403,6 @@ function MODE:GiveEquipment()
                             zb.GiveRole(ply, savedRole or "Refugee", savedRoleColor)
                         else
                             ply:SetPlayerClass(savedPlayerClass or "Rebel", {bNoEquipment = true})
-                            if savedRole == "Sniper" then ply.RebelClass = "sniper" end
                             zb.GiveRole(ply, savedRole or "Rebel", savedRoleColor)
                         end
                     end
@@ -469,45 +459,6 @@ function MODE:GiveDefaultEquipment(ply, playerClass, isGordon, medicCount, maxMe
         ply.subClass = nil
         ply:SetPlayerClass("Refugee", {bNoEquipment = true, bCitizen = true})
         zb.GiveRole(ply, "Citizen", clr_rebel)
-    elseif playerClass == "rebel" and hg.RebelLoadout and hg.RebelLoadout.WantedClass(ply, 1) then
-        -- The class from their own loadout, as long as there is room for one more of it. If not, their backup loadout.
-        local function Room(want)
-            if want == "medic" then return medicCount < maxMedics end
-            if want == "grenadier" then return grenadierCount < maxGrenadier end
-            if want == "sniper" then return (self.SniperCount or 0) < maxGrenadier end
-            return want == "rifleman"
-        end
-        local main, backup = hg.RebelLoadout.WantedClass(ply, 1), hg.RebelLoadout.WantedClass(ply, 2)
-        local want, slot = main, 1
-        if not Room(main) then
-            if backup and Room(backup) then
-                want, slot = backup, 2
-                hg.ChudThought(ply, "No room for another " .. main .. ". I'll go with my backup loadout, " .. backup .. ".", "chud_rebel_class", 2)
-            else
-                want = "rifleman"
-                hg.ChudThought(ply, "No room for another " .. main .. (backup and (" or " .. backup) or "") .. ". I'll go as a rifleman with my own gear.", "chud_rebel_class", 2)
-            end
-        end
-        ply.RebelLoadoutSlot = slot -- read once by the Rebel class when it hands out the gear
-        ply.subClass = nil
-        if want == "medic" then
-            ply.subClass, wasMedic = "medic", true
-        elseif want == "grenadier" then
-            ply.subClass, wasGrenadier = "grenadier", true
-        elseif want == "sniper" then
-            ply.subClass = "sniper"
-            self.SniperCount = (self.SniperCount or 0) + 1
-        end
-        ply:SetPlayerClass("Rebel")
-        if wasMedic then
-            zb.GiveRole(ply, "Medic", clr_medic)
-        elseif wasGrenadier then
-            zb.GiveRole(ply, "Grenadier", clr_grenadier)
-        elseif ply.subClass == "sniper" then
-            zb.GiveRole(ply, "Sniper", clr_rebel)
-        else
-            zb.GiveRole(ply, "Rebel", clr_rebel)
-        end
     else
         local isMedic = false
         if medicCount < maxMedics then

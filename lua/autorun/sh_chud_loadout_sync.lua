@@ -11,8 +11,6 @@ local L = hg.LoadoutSync
 L.Names = {
     hmcd_traitor_loadout = true,
     hmcd_hero_loadout = true,
-    zb_rebel_loadout = true,
-    zb_rebel_loadout2 = true,
 }
 local MAX = 8192
 

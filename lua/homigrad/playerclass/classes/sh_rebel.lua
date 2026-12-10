@@ -34,7 +34,6 @@ local rebels = {
 
 function CLASS.Off(self)
     if CLIENT then return end
-    self.RebelClass = nil
     
     for k,v in ipairs(ents.FindByClass("npc_*")) do
         if table.HasValue(rebels,v:GetClass()) then
@@ -134,24 +133,6 @@ local vest_list = {
     "vest1"
 }
 
-local function giveMedicBag(ply)
-    ply:Give("weapon_bandage_sh")
-    local bbag = ply:Give("weapon_bloodbag")
-    if IsValid(bbag) then
-        bbag.bloodtype = "o-"
-        bbag.modeValues[1] = 1
-    end
-    ply:Give("weapon_medkit_sh")
-    ply:Give("weapon_mannitol")
-    ply:Give("weapon_morphine")
-    ply:Give("weapon_naloxone")
-    ply:Give("weapon_painkillers")
-    ply:Give("weapon_tourniquet")
-    ply:Give("weapon_needle")
-    ply:Give("weapon_betablock")
-    ply:Give("weapon_adrenaline")
-end
-
 local rebel_subclasses = {
     default = {
         give_fn = function(ply)
@@ -172,7 +153,19 @@ local rebel_subclasses = {
 
     medic = {
         give_fn = function(ply)
-            giveMedicBag(ply)
+            ply:Give("weapon_bandage_sh")
+            local bbag = ply:Give("weapon_bloodbag")
+            bbag.bloodtype = "o-"
+            bbag.modeValues[1] = 1
+            ply:Give("weapon_medkit_sh")
+            ply:Give("weapon_mannitol")
+            ply:Give("weapon_morphine")
+            ply:Give("weapon_naloxone")
+            ply:Give("weapon_painkillers")
+            ply:Give("weapon_tourniquet")
+            ply:Give("weapon_needle")
+            ply:Give("weapon_betablock")
+            ply:Give("weapon_adrenaline")
 
             local wep1 = ply:Give(primary_weapons[math.random(#primary_weapons)])
             ply:GiveAmmo(wep1:GetMaxClip1() * 3, wep1:GetPrimaryAmmoType(), true)
@@ -207,106 +200,16 @@ local rebel_subclasses = {
     }
 }
 
-local function GiveGun(ply, class, mags)
-    local wep = ply:Give(class)
-    if not IsValid(wep) then return end
-    ply:GiveAmmo(math.max(wep:GetMaxClip1(), 1) * (mags or 3), wep:GetPrimaryAmmoType(), true)
-    if isfunction(primary_attachments[class]) then primary_attachments[class](ply, wep) end
-    return wep
-end
-
-local function GiveGrenades(ply, class, count)
-    local wep = ply:Give(class)
-    if IsValid(wep) then wep.count = count end
-end
-
--- The revive syringe (lua/weapons/weapon_chud_revive.lua): CO-OP medics only, 3 uses. No other class starts with one.
+-- The revive syringe (lua/weapons/weapon_chud_revive.lua): CO-OP medics only, 1 use. No other class starts with one.
 local function GiveReviveSyringe(ply, subClass)
     if subClass ~= "medic" then return end
     if not (CurrentRound and CurrentRound() and CurrentRound().name == "coop") then return end
     local syringe = ply:GetWeapon("weapon_chud_revive")
     if not IsValid(syringe) then syringe = ply:Give("weapon_chud_revive") end
-    if IsValid(syringe) and syringe.SetUses then syringe:SetUses(3) end
-end
-
--- One more of a grenade-type item: stacks onto one the player already has (the rifleman's Combine grenades).
-local function AddExplosive(ply, class)
-    local wep = ply:GetWeapon(class)
-    if IsValid(wep) then
-        if wep.count then wep.count = wep.count + 1 end
-        return
-    end
-    wep = ply:Give(class)
-    if IsValid(wep) and wep.count then wep.count = 1 end
-end
-
--- The player's own loadout (main menu: Loadout > Rebel), lua/autorun/sh_chud_rebel_loadout.lua.
--- The class never takes their guns away: it adds a few things that fit it. The class itself was picked by sv_coop.lua.
-local CLASS_BUFFS = {
-    rifleman = function(ply)
-        GiveGrenades(ply, "weapon_hg_hl2nade_tpik", 2)
-    end,
-    medic = function(ply)
-        giveMedicBag(ply)
-    end,
-    sniper = function(ply) end,
-    grenadier = function(ply)
-        GiveGrenades(ply, "weapon_hg_hl2nade_tpik", 2)
-        ply:Give("weapon_hg_pipebomb_tpik")
-        ply:Give("weapon_hg_slam")
-    end,
-}
-local EXTRA_MAGS = {rifleman = {5, 3}, sniper = {6, 5}} -- primary, sidearm; everyone else 3 and 3
-
-local function giveChosenLoadout(ply, subClass, lo)
-    if not subClass or subClass == "default" then subClass = "rifleman" end
-    ply.RebelClass = subClass -- the damage buffs below
-
-    local mags = EXTRA_MAGS[subClass] or {3, 3}
-    GiveGun(ply, lo.primary, mags[1])
-    GiveGun(ply, lo.secondary, mags[2])
-    if CLASS_BUFFS[subClass] then CLASS_BUFFS[subClass](ply) end
-
-    -- the medic already has the whole bag, the grenadier his explosives
-    local RL = hg.RebelLoadout
-    if not RL.Skips(subClass, "medical") then
-        for _, class in ipairs(lo.medical) do ply:Give(class) end
-    end
-    if not RL.Skips(subClass, "explosives") then
-        for _, class in ipairs(lo.explosives or {}) do AddExplosive(ply, class) end
-    end
-    GiveReviveSyringe(ply, subClass)
-
-    ply.armors = ply.armors or {}
-    for _, piece in ipairs({lo.vest, lo.helmet, lo.face}) do
-        if piece ~= "" and not hg.RebelLoadout.Forbidden(piece) then hg.AddArmor(ply, piece) end
-    end
-    ply:SyncArmor()
-
-    ply:Give("weapon_combatknife")
-    ply:Give("weapon_walkie_talkie")
-end
-
-if SERVER then
-    -- Grenadiers take 30% less from explosions, snipers 25% less from falls. Hits on their ragdoll count too.
-    hook.Add("EntityTakeDamage", "ChudRebelClassBuffs", function(ent, dmg)
-        local ply = ent:IsPlayer() and ent or (ent.organism and ent.organism.owner)
-        if not IsValid(ply) or not ply:IsPlayer() or not ply.RebelClass or ply.PlayerClassName ~= "Rebel" then return end
-        if ply.RebelClass == "grenadier" and dmg:IsDamageType(DMG_BLAST) then
-            dmg:ScaleDamage(0.7)
-        elseif ply.RebelClass == "sniper" and dmg:IsDamageType(DMG_FALL) then
-            dmg:ScaleDamage(0.75)
-        end
-    end, -1)
-    hook.Add("PlayerDeath", "ChudRebelClassBuffs", function(ply) ply.RebelClass = nil end)
+    if IsValid(syringe) and syringe.SetUses then syringe:SetUses(1) end
 end
 
 local function giveSubClassLoadout(ply, subClass)
-    ply.RebelClass = nil
-    local lo = hg.RebelLoadout and hg.RebelLoadout.Get(ply)
-    ply.RebelLoadoutSlot = nil
-    if lo then return giveChosenLoadout(ply, subClass, lo) end
-
     local cfg = rebel_subclasses[subClass] or rebel_subclasses["default"]
     
     cfg.give_fn(ply)

@@ -1,7 +1,7 @@
 if SERVER then AddCSLuaFile() end
 -- Revive syringe: gets a downed teammate (unconscious, heart stopped or dying) back on their feet.
 -- Same EFT injector, NMRIH draw/idle and hold-to-inject as the adrenaline (ported from LAMENT's weapon_adrenaline),
--- on Chudmorse's medical tpik base. CO-OP medics spawn with it, 3 uses (sh_rebel.lua).
+-- on Chudmorse's medical tpik base. CO-OP medics spawn with it, 1 use (sh_rebel.lua).
 -- Only works on someone else (RMB). Brings them all the way back: wounds, bleeding, broken bones, blood and organs are all healed.
 SWEP.Base = "weapon_tpik_med_base"
 SWEP.PrintName = "Revive Syringe"
