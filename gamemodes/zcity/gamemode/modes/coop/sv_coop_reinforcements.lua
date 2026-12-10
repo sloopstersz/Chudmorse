@@ -1,0 +1,1 @@
+-- Removed: Gordon's reinforcement system is gone (2026-12-09). This file does nothing; it can be deleted.

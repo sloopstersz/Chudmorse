@@ -74,6 +74,12 @@ local HeroUpgradeData = {
 	["hero_mosin_ammo"] = {parent = "weapon_mosin", type = "ammo", extraClips = 1},
 }
 
+-- The full loadout text: the convar alone is cut off at about 255 characters (lua/autorun/sh_chud_loadout_sync.lua).
+local function LoadoutText(ply, name)
+	if hg.LoadoutSync and hg.LoadoutSync.Get then return hg.LoadoutSync.Get(ply, name) end
+	return ply:GetInfo(name)
+end
+
 local function ParseLoadoutString(dataStr)
 	local loadout = {}
 	if dataStr and dataStr ~= "" then
@@ -120,7 +126,7 @@ local TraitorAmmoAddons = {
 }
 
 local function ApplyTraitorLoadout(ply)
-	local loadout = ParseLoadoutString(ply:GetInfo("hmcd_traitor_loadout"))
+	local loadout = ParseLoadoutString(LoadoutText(ply, "hmcd_traitor_loadout"))
 	if not loadout.skillset and not istable(loadout.weapons) then loadout = LegacyTraitorLoadout end
 
 	local skillset = loadout.skillset or "none"
@@ -210,7 +216,7 @@ local function ApplyTraitorLoadout(ply)
 end
 
 local function ApplyHeroLoadout(ply)
-	local loadout = ParseLoadoutString(ply:GetInfo("hmcd_hero_loadout"))
+	local loadout = ParseLoadoutString(LoadoutText(ply, "hmcd_hero_loadout"))
 	local weaponsList = istable(loadout.weapons) and loadout.weapons or {}
 	local selectedWeapon = "weapon_px4beretta"
 

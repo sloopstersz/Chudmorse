@@ -455,24 +455,42 @@ function ENT:UpdateSteering( dt )
 
     -- Z-City cant steer when reloading
     if hg_glide_steering_realism:GetBool() then
-        local wep = IsValid(self:GetDriver()) and self:GetDriver():GetActiveWeapon()
-        local cantsteer = IsValid(self:GetDriver()) and IsValid(wep) and ishgweapon(wep) and wep.reload
-        self.customSteering = cantsteer and (self.customSteering or 0) or self:GetInputFloat( 1, "steer" )
-        self.oldInputSteer = math.Approach(self.oldInputSteer or 0, cantsteer and 0 or self.customSteering, self.customSteering != 0 and math.max(1 - self.forwardSpeed / 7000,2) * dt * (cantsteer and 1 or snap * 1.5) or math.max(math.abs(self.forwardSpeed) / 15000, cantsteer and 0 or (snap - 1) * 4 * dt))
+        local driver = self:GetDriver()
+        local wep = IsValid(driver) and driver:GetActiveWeapon()
+        local cantsteer = IsValid(wep) and ishgweapon(wep) and wep.reload
+        local target = cantsteer and 0 or self:GetInputFloat( 1, "steer" )
+        local cur = self.oldInputSteer or 0
+        local speed = Abs( self.forwardSpeed or 0 )
 
+        -- Smooth, but quick: the wheel turns fast at first and eases into the end, instead of jumping
+        -- at a fixed rate and stopping dead. Gentler at speed, quicker back to the middle.
+        local rate, maxRate
         if cantsteer then
-            self.oldInputSteer = math.Approach(self.oldInputSteer, 0, self.forwardSpeed / 50000)
+            rate, maxRate = 1.5, 1
+        else
+            local fast = Clamp( speed / 1500, 0, 1 )
+            local back = Abs( target ) < Abs( cur ) or target * cur < 0
+            rate = ( 16 - 6 * fast ) * ( back and 1.3 or 1 ) * snap * 0.5
+            maxRate = ( 9 - 4 * fast ) * ( back and 1.3 or 1 ) * snap * 0.5 -- most of the wheel per second
         end
+        local nextSteer = ExpDecay( cur, target, rate, dt )
+        local step = maxRate * dt
+        cur = cur + Clamp( nextSteer - cur, -step, step )
 
-        local noise = math.random(-1,1)
+        -- Shaky hands or a rough road: a wobble that drifts, not a jitter every tick.
+        local wobble = 0
         if cantsteer or self.steeringNeedNoise and self.steeringNeedNoise > CurTime() then
-            self.oldInputSteer = self.oldInputSteer + math.min(math.max( (noise / 10) * self.forwardSpeed / 500, -0.1),0.1)
+            self.steerWobbleTarget = ( self.steerWobbleNext or 0 ) > CurTime() and self.steerWobbleTarget or math.Rand( -1, 1 )
+            if ( self.steerWobbleNext or 0 ) <= CurTime() then self.steerWobbleNext = CurTime() + math.Rand( 0.15, 0.35 ) end
+            wobble = self.steerWobbleTarget * Clamp( speed / 500, 0, 1 ) * 0.1
         end
+        self.steerWobble = ExpDecay( self.steerWobble or 0, wobble, 6, dt )
 
-        self.oldInputSteer = math.min(math.max(self.oldInputSteer,-1),1)
+        self.oldInputSteer = Clamp( cur, -1, 1 )
+        self.realSteer = Clamp( cur + self.steerWobble, -1, 1 )
     end
 
-    local inputSteer = hg_glide_steering_realism:GetBool() and self.oldInputSteer or self:GetInputFloat( 1, "steer" )
+    local inputSteer = hg_glide_steering_realism:GetBool() and self.realSteer or self:GetInputFloat( 1, "steer" )
     local absInputSteer = Abs( inputSteer )
 
     local sideSlip = Clamp( self.avgSideSlip, -1, 1 )

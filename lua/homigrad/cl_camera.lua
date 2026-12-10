@@ -491,9 +491,14 @@ CalcView = function(ply, origin, angles, fov, znear, zfar)
 
 	local velLen = vel:Length()
 	
-	ViewPunch(AngleRand(-1,1) * velLen / (BadSurfaceDrive and 5 or 50))
-
-	eyePos:Add(VectorRand() * ( (ply:InVehicle() or velLen > 2) and (velLen +( ply:InVehicle() and 0 or - 2)) / (ply:InVehicle() and 50 or 10) or 0))
+	if ply:InVehicle() then
+		-- Road rumble as a smooth shake, the same strength as before but not a new random jolt every frame.
+		local t, s = CurTime(), velLen / (BadSurfaceDrive and 5 or 50) * math.min(FrameTime() * 66, 3)
+		ViewPunch(Angle(math.sin(t * 23) * 0.6 + math.sin(t * 37.1) * 0.4, math.sin(t * 17.3) * 0.6 + math.sin(t * 29.7) * 0.4, 0) * s)
+	else
+		ViewPunch(AngleRand(-1,1) * velLen / 50)
+		eyePos:Add(VectorRand() * (velLen > 2 and (velLen - 2) / 10 or 0))
+	end
 	hg.clamp(vel, limit)
 	angles = ply:InVehicle() and ply:GetAimVector():AngleEx(vehicle:GetUp()) or angles
 

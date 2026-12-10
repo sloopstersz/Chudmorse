@@ -677,6 +677,8 @@ local function SaveLoadout(roleId)
     if cv then
         cv:SetString(dataStr)
     end
+    -- The convar alone gets cut off at about 255 characters on its way to the server (lua/autorun/sh_chud_loadout_sync.lua).
+    if hg.LoadoutSync then hg.LoadoutSync.Send(config.convar, dataStr) end
 end
 
 for roleId in pairs(RoleConfigs) do
@@ -1400,6 +1402,444 @@ local function OpenRoleEditor(parentPanel, roleId, returnPanel)
     UpdateUI()
 end
 
+-- Rebel loadout (lua/autorun/sh_chud_rebel_loadout.lua), laid out like the traitor and gunner editors above:
+-- sidebar on the left (main / backup loadout, random gear, clear, return), the list in the middle, a preview on the right.
+local function OpenRebelEditor(parentPanel)
+    local RL = hg.RebelLoadout
+    if not RL then return end
+    local host = IsValid(parentPanel:GetParent()) and parentPanel:GetParent() or parentPanel
+    local editorPanel = vgui.Create("DPanel", host)
+    editorPanel:SetPos(0, 0)
+    editorPanel:SetSize(ScrW(), ScrH())
+    editorPanel:MoveToFront()
+    editorPanel:SetMouseInputEnabled(true)
+    parentPanel:SetVisible(false)
+    parentPanel:SetAlpha(0)
+    editorPanel:SetAlpha(0)
+    editorPanel:AlphaTo(255, 0.15, 0)
+    editorPanel.Paint = function(self, w, h)
+        if hg.DrawBlur then hg.DrawBlur(self, 5) end
+        draw.RoundedBox(0, 0, 0, w, h, clr_verygray)
+        surface.SetDrawColor(menu_gradient_right)
+        surface.SetMaterial(tex_gradient_r)
+        surface.DrawTexturedRect(0, 0, w, h)
+        surface.SetDrawColor(clr_verygray)
+        surface.SetMaterial(tex_gradient_l)
+        surface.DrawTexturedRect(0, 0, w, h)
+        surface.SetDrawColor(clr_1)
+        surface.SetMaterial(tex_gradient_d)
+        surface.DrawTexturedRect(0, 0, w, h)
+    end
+
+    -- slot 1 = main loadout, 2 = backup. A loadout that is not set is nil (= random gear / no backup).
+    local slot = 1
+    local loadouts = {RL.GetLocal(1), RL.GetLocal(2)}
+    local function Current() return loadouts[slot] end
+    local function Save()
+        RL.SetLocal(loadouts[slot], slot)
+    end
+    local function Edit()
+        loadouts[slot] = loadouts[slot] or RL.Default()
+        return loadouts[slot]
+    end
+
+    local sw, sh = ScrW(), ScrH()
+    local sidebarWidth = math.floor(sw / 3.6)
+    local sidebar = vgui.Create("DPanel", editorPanel)
+    sidebar:SetSize(sidebarWidth, sh)
+    sidebar:SetPos(-sidebarWidth, 0)
+    sidebar.Think = function(self)
+        local x, y = self:GetPos()
+        self:SetPos(math.abs(x) > 0.5 and Lerp(FrameTime() * 8, x, 0) or 0, y)
+    end
+    sidebar.Paint = function(self, w, h)
+        draw.RoundedBox(0, 0, 0, w, h, Color(10, 10, 15, 120))
+        surface.SetDrawColor(color_whitey.r, color_whitey.g, color_whitey.b, 90)
+        surface.DrawRect(w - MenuUnit(1), 0, MenuUnit(1), h)
+    end
+
+    local sidebarHeader = vgui.Create("DPanel", sidebar)
+    sidebarHeader:Dock(TOP)
+    sidebarHeader:SetTall(MenuUnit(TRAITOR_HEADER_HEIGHT))
+    sidebarHeader.Paint = function(self, w, h)
+        draw.RoundedBox(0, 0, 0, w, h, Color(15, 15, 20, 120))
+        surface.SetDrawColor(color_whitey.r, color_whitey.g, color_whitey.b, 140)
+        surface.DrawRect(0, h - MenuUnit(1), w, MenuUnit(1))
+    end
+    local title = vgui.Create("DLabel", sidebarHeader)
+    title:SetPos(MenuUnit(15), MenuUnit(18))
+    title:SetFont("ZCity_Menu_Settings_Small")
+    title:SetTextColor(color_whitey)
+    title:SetText("REBEL")
+    title:SizeToContents()
+
+    local backBtn = vgui.Create("DLabel", sidebar)
+    backBtn:Dock(BOTTOM)
+    backBtn:DockMargin(MenuUnit(15), MenuUnit(2), 0, MenuUnit(20))
+    backBtn:SetFont("ZCity_Menu_Settings_Small")
+    backBtn:SetTextColor(color_whitey)
+    backBtn:SetTall(MenuUnit(42))
+    SetupAnimatedLabel(backBtn, "<- Return", 0.1, 15)
+    function backBtn:DoClick()
+        surface.PlaySound(SOUND_SETTINGS_CLICK)
+        editorPanel:AlphaTo(0, 0.2, 0, function()
+            if IsValid(editorPanel) then editorPanel:Remove() end
+        end)
+        if IsValid(parentPanel) then
+            parentPanel:SetVisible(true)
+            parentPanel:AlphaTo(255, 0.2, 0)
+        end
+    end
+    backBtn.Think = ThinkAnimatedLabel
+    backBtn.Paint = PaintAnimatedLabel
+
+    local UpdateUI
+
+    local clearBtn = vgui.Create("DLabel", sidebar)
+    clearBtn:Dock(BOTTOM)
+    clearBtn:DockMargin(MenuUnit(15), MenuUnit(2), 0, MenuUnit(4))
+    clearBtn:SetFont("ZCity_Menu_Settings_Small")
+    clearBtn:SetTextColor(color_whitey)
+    clearBtn:SetTall(MenuUnit(42))
+    SetupAnimatedLabel(clearBtn, "Clear All", 0, 15)
+    function clearBtn:DoClick()
+        surface.PlaySound(SOUND_SETTINGS_CLICK)
+        loadouts[slot] = RL.Default()
+        Save()
+        UpdateUI()
+    end
+    clearBtn.Think = ThinkAnimatedLabel
+    clearBtn.Paint = PaintAnimatedLabel
+
+    local sideScroll = vgui.Create("DScrollPanel", sidebar)
+    sideScroll:Dock(FILL)
+
+    local function SideLabel(text)
+        local lbl = vgui.Create("DLabel", sideScroll)
+        lbl:Dock(TOP)
+        lbl:SetText(text)
+        lbl:SetFont(TRAITOR_MENU_FONT)
+        lbl:SetTextColor(Color(255, 255, 255, 150))
+        lbl:SetContentAlignment(5)
+        lbl:SizeToContentsY()
+        lbl:DockMargin(0, MenuUnit(10), 0, MenuUnit(5))
+    end
+    local function SideButton(getText, onClick, getColor)
+        local btn = vgui.Create("DButton", sideScroll)
+        btn:Dock(TOP)
+        btn:SetTall(MenuUnit(TRAITOR_PRESET_BUTTON_HEIGHT))
+        btn:DockMargin(MenuUnit(5), 0, MenuUnit(5), MenuUnit(2))
+        btn:SetText("")
+        btn.Paint = function(s, w, h)
+            draw.RoundedBox(0, 0, 0, w, h, s:IsHovered() and Color(70, 70, 70, 150) or Color(30, 30, 30, 150))
+            surface.SetDrawColor(200, 200, 200, 50)
+            surface.DrawOutlinedRect(0, 0, w, h)
+            draw.SimpleText(getText(), TRAITOR_MENU_FONT, w / 2, h / 2, getColor and getColor() or color_white, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+        end
+        btn.DoClick = function()
+            onClick()
+            surface.PlaySound(SOUND_MENU_SELECT)
+            UpdateUI()
+        end
+    end
+
+    SideLabel("LOADOUTS")
+    SideButton(function() return (slot == 1 and "> " or "") .. "MAIN LOADOUT" .. (loadouts[1] and "" or " (random gear)") end,
+        function() slot = 1 end,
+        function() return slot == 1 and Color(100, 255, 100) or color_white end)
+    SideButton(function()
+            if not loadouts[2] then return "+ ADD BACKUP LOADOUT" end
+            return (slot == 2 and "> " or "") .. "BACKUP LOADOUT"
+        end,
+        function()
+            if not loadouts[2] then
+                loadouts[2] = table.Copy(loadouts[1] or RL.Default())
+                slot = 2
+                Save()
+            else
+                slot = 2
+            end
+        end,
+        function() return slot == 2 and Color(100, 255, 100) or Color(200, 255, 200) end)
+    SideLabel("THIS LOADOUT")
+    SideButton(function()
+            if slot == 1 then return loadouts[1] and "USE RANDOM GEAR INSTEAD" or "USE THIS LOADOUT" end
+            return loadouts[2] and "REMOVE BACKUP LOADOUT" or "NO BACKUP SET"
+        end,
+        function()
+            if loadouts[slot] then
+                loadouts[slot] = nil
+                Save()
+                if slot == 2 then slot = 1 end
+            elseif slot == 1 then
+                loadouts[1] = RL.Default()
+                Save()
+            end
+        end,
+        function() return Color(255, 200, 120) end)
+
+    local help = vgui.Create("DLabel", sideScroll)
+    help:Dock(TOP)
+    help:DockMargin(MenuUnit(10), MenuUnit(14), MenuUnit(10), 0)
+    help:SetFont(TRAITOR_MENU_FONT)
+    help:SetTextColor(Color(190, 190, 190))
+    help:SetWrap(true)
+    help:SetAutoStretchVertical(true)
+    help:SetText("CO-OP only. Up to " .. RL.MaxMedical .. " medical items and " .. RL.MaxExplosives .. " explosives (each explosive has its own limit). Medics already get the full medic bag and grenadiers their explosives, so those tabs are locked for them. Medic, sniper and grenadier spots are limited: when your main loadout's class is full, your backup loadout is used. Only medics carry a revive syringe.")
+
+    -- the list and the preview, same sizes and animations as the other editors
+    local contentPanel = vgui.Create("DPanel", editorPanel)
+    contentPanel:SetPos(sidebarWidth, 0)
+    contentPanel:SetSize(sw - sidebarWidth, sh)
+    contentPanel.Paint = function() end
+
+    local listsContainer = vgui.Create("DPanel", contentPanel)
+    listsContainer:Dock(FILL)
+    listsContainer:DockMargin(MenuUnit(20), 0, MenuUnit(20), MenuUnit(20))
+    listsContainer.Paint = function() end
+
+    local loadoutScroll = vgui.Create("DScrollPanel", listsContainer)
+    local lsbar = loadoutScroll:GetVBar()
+    lsbar:SetHideButtons(true)
+    function lsbar:Paint(w, h) draw.RoundedBox(0, 0, 0, w, h, Color(0, 0, 0, 80)) end
+    function lsbar.btnGrip:Paint(w, h) draw.RoundedBox(0, 0, 0, w, h, Color(200, 200, 200, 150)) end
+
+    local previewPanel = vgui.Create("DPanel", listsContainer)
+    previewPanel.Paint = function(s, w, h)
+        draw.RoundedBox(0, 0, 0, w, h, Color(20, 20, 20, 180))
+        surface.SetDrawColor(200, 200, 200, 50)
+        surface.DrawOutlinedRect(0, 0, w, h)
+    end
+
+    local lblStatus = vgui.Create("DLabel", previewPanel)
+    lblStatus:Dock(BOTTOM)
+    lblStatus:SetFont(TRAITOR_POINTS_FONT)
+    lblStatus:SetTextColor(color_white)
+    lblStatus:SetContentAlignment(9)
+    lblStatus:SizeToContentsY()
+    lblStatus:DockMargin(0, 0, MenuUnit(14), MenuUnit(12))
+
+    loadoutScroll:SetAlpha(0)
+    previewPanel:SetAlpha(0)
+    listsContainer.Think = function(self)
+        local w, h = self:GetSize()
+        if w <= 0 or h <= 0 then return end
+        local gap = MenuUnit(20)
+        local minPanelW = MenuUnit(180)
+        local listW = math.Clamp(math.floor(w * TRAITOR_LIST_WIDTH), minPanelW, math.max(w - gap - minPanelW, minPanelW))
+        local previewW = math.max(0, w - listW - gap)
+        loadoutScroll:SetSize(listW, h)
+        previewPanel:SetSize(previewW, h)
+        if not self.AnimInit then
+            loadoutScroll:SetPos(0, h + MenuUnit(TRAITOR_LIST_START_OFFSET))
+            previewPanel:SetPos(listW + gap + previewW + MenuUnit(TRAITOR_PREVIEW_START_OFFSET), 0)
+            self.AnimInit = true
+        end
+        local _, listY = loadoutScroll:GetPos()
+        loadoutScroll:SetPos(0, Lerp(FrameTime() * TRAITOR_LIST_SLIDE_SPEED, listY, 0))
+        local prevX = previewPanel:GetPos()
+        previewPanel:SetPos(Lerp(FrameTime() * TRAITOR_PREVIEW_SLIDE_SPEED, prevX, listW + gap), 0)
+        loadoutScroll:SetAlpha(math.Clamp(Lerp(FrameTime() * TRAITOR_CONTENT_FADE_SPEED, loadoutScroll:GetAlpha(), 255), 0, 255))
+        previewPanel:SetAlpha(math.Clamp(Lerp(FrameTime() * TRAITOR_CONTENT_FADE_SPEED, previewPanel:GetAlpha(), 255), 0, 255))
+    end
+
+    local lblPreviewName = vgui.Create("DLabel", previewPanel)
+    lblPreviewName:Dock(TOP)
+    lblPreviewName:DockMargin(0, MenuUnit(10), 0, 0)
+    lblPreviewName:SetFont(TRAITOR_MENU_FONT)
+    lblPreviewName:SetTextColor(color_white)
+    lblPreviewName:SetContentAlignment(5)
+    lblPreviewName:SetText("Hover over an item")
+    lblPreviewName:SizeToContentsY()
+
+    local previewIconMat
+    local iconPanel = vgui.Create("DPanel", previewPanel)
+    iconPanel:Dock(TOP)
+    iconPanel:SetTall(MenuUnit(200))
+    iconPanel:DockMargin(MenuUnit(10), MenuUnit(10), MenuUnit(10), 0)
+    iconPanel.Paint = function(pnl, w, h)
+        if not previewIconMat then return end
+        surface.SetDrawColor(255, 255, 255, 255)
+        surface.SetMaterial(previewIconMat)
+        local mw, mh = math.max(previewIconMat:Width(), 1), math.max(previewIconMat:Height(), 1)
+        local s = math.min(w / mw, h / mh)
+        surface.DrawTexturedRect((w - mw * s) * 0.5, (h - mh * s) * 0.5, mw * s, mh * s)
+    end
+
+    local lblPreviewDesc = vgui.Create("DLabel", previewPanel)
+    lblPreviewDesc:Dock(FILL)
+    lblPreviewDesc:DockMargin(MenuUnit(10), MenuUnit(10), MenuUnit(10), MenuUnit(10))
+    lblPreviewDesc:SetFont(TRAITOR_MENU_FONT)
+    lblPreviewDesc:SetTextColor(Color(200, 200, 200))
+    lblPreviewDesc:SetContentAlignment(7)
+    lblPreviewDesc:SetWrap(true)
+    lblPreviewDesc:SetText("")
+
+    local ARMOR_ICONS = {vest1 = "vgui/icons/armor01.png", vest3 = "vgui/icons/armor01.png", vest4 = "vgui/icons/armor01.png", vest5 = "vgui/icons/armor01.png",
+        vest6 = "vgui/icons/armor01.png", vest7 = "vgui/icons/armor01.png", helmet1 = "vgui/icons/helmet.png", helmet7 = "entities/ent_jack_gmod_ezarmor_ssh68.png",
+        mask1 = "vgui/icons/ballisticmask", mask2 = "vgui/icons/gasmask", mask3 = "entities/ent_jack_gmod_ezarmor_weldingkill.png"}
+
+    local function UpdatePreview(item)
+        previewIconMat = nil
+        lblPreviewName:SetText(item.name)
+        local desc = item.desc
+        local swep = weapons.GetStored(item.id)
+        if swep then
+            if not desc and isstring(swep.Instructions) and swep.Instructions ~= "" then desc = swep.Instructions end
+            if type(swep.WepSelectIcon) == "IMaterial" then
+                previewIconMat = swep.WepSelectIcon
+            elseif isstring(swep.WepSelectIcon) and swep.WepSelectIcon ~= "" then
+                previewIconMat = Material(swep.WepSelectIcon)
+            elseif isstring(swep.IconOverride) and swep.IconOverride ~= "" then
+                previewIconMat = Material(swep.IconOverride)
+            end
+        elseif ARMOR_ICONS[item.id] then
+            previewIconMat = Material(ARMOR_ICONS[item.id])
+        end
+        lblPreviewDesc:SetText(desc or "")
+    end
+
+    local function AddCategory(text)
+        local catLbl = vgui.Create("DLabel", loadoutScroll)
+        catLbl:SetText(text)
+        catLbl:SetFont(TRAITOR_MENU_FONT)
+        catLbl:SetTextColor(Color(220, 220, 220))
+        catLbl:Dock(TOP)
+        catLbl:DockMargin(0, MenuUnit(10), 0, MenuUnit(5))
+        catLbl:SizeToContentsY()
+    end
+
+    -- field: the loadout key. kind: nil = pick one, "medical" = one of each (up to RL.MaxMedical),
+    -- "explosives" = stackable, LMB one more / RMB one less (each up to its max, RL.MaxExplosives in total)
+    local SKIP_TEXT = {medical = "MEDIC HAS THESE", explosives = "GRENADIER HAS THESE"}
+
+    local function Count(item, field, kind)
+        local lo = Current()
+        if not lo then return 0 end
+        if kind == "explosives" then return RL.Count(lo.explosives, item.id) end
+        if kind == "medical" then return table.HasValue(lo.medical, item.id) and 1 or 0 end
+        return lo[field] == item.id and 1 or 0
+    end
+
+    -- why this item can't be added right now, nil when it can (picked items can always be taken off)
+    local function BlockedReason(item, field, kind)
+        local lo = Current()
+        local class = lo and lo.class or "rifleman"
+        if kind and RL.Skips(class, kind) then return SKIP_TEXT[kind] end
+        if not lo then return end
+        if kind == "medical" then
+            if table.HasValue(lo.medical, item.id) then return end
+            if #lo.medical >= RL.MaxMedical then return "FULL" end
+        elseif kind == "explosives" then
+            if RL.Count(lo.explosives, item.id) >= (item.max or 1) then return "MAX " .. (item.max or 1) end
+            if #lo.explosives >= RL.MaxExplosives then return "FULL" end
+        end
+    end
+
+    local function AddItem(item, field, kind)
+        local btn = vgui.Create("DButton", loadoutScroll)
+        btn:Dock(TOP)
+        btn:SetTall(MenuUnit(TRAITOR_LIST_BUTTON_HEIGHT))
+        btn:DockMargin(0, 0, 0, MenuUnit(TRAITOR_BUTTON_SPACING))
+        btn:SetText("")
+        local label = kind == "explosives" and (item.name .. " (max " .. (item.max or 1) .. ")") or item.name
+        btn.Paint = function(s, w, h)
+            local n = Count(item, field, kind)
+            local blocked = BlockedReason(item, field, kind)
+            local skipped = kind and RL.Skips(Current() and Current().class or "rifleman", kind)
+            local bg = n > 0 and not skipped and Color(100, 100, 100, 150) or Color(30, 30, 30, 150)
+            if s:IsHovered() and not skipped then bg = Color(150, 150, 150, 150) end
+            draw.RoundedBox(0, 0, 0, w, h, bg)
+            surface.SetDrawColor(200, 200, 200, 50)
+            surface.DrawOutlinedRect(0, 0, w, h)
+            draw.SimpleText(label, TRAITOR_MENU_FONT, MenuUnit(10), h / 2, (Current() and not skipped) and color_white or Color(160, 160, 160), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+            if skipped then
+                draw.RoundedBox(0, 0, 0, w, h, Color(0, 0, 0, 190))
+                draw.SimpleText(blocked, TRAITOR_MENU_FONT, w - MenuUnit(10), h / 2, Color(255, 200, 120), TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
+            elseif n > 0 then
+                local txt = kind == "explosives" and ("EQUIPPED x" .. n) or "EQUIPPED"
+                draw.SimpleText(txt, TRAITOR_MENU_FONT, w - MenuUnit(10), h / 2, Color(100, 255, 100), TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
+            elseif blocked then
+                draw.RoundedBox(0, 0, 0, w, h, Color(0, 0, 0, 150))
+                draw.SimpleText(blocked, TRAITOR_MENU_FONT, w - MenuUnit(10), h / 2, Color(255, 120, 120), TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
+            end
+        end
+        btn.OnCursorEntered = function()
+            local shown = item
+            if kind == "explosives" then
+                shown = table.Copy(item)
+                shown.desc = (item.desc and (item.desc .. "\n\n") or "") .. "Up to " .. (item.max or 1) .. " of these, " .. RL.MaxExplosives .. " explosives in total.\nLMB: one more  -  RMB: one less"
+            end
+            UpdatePreview(shown)
+        end
+        local function Changed()
+            Save()
+            UpdateUI()
+            surface.PlaySound(SOUND_MENU_SELECT)
+        end
+        btn.DoClick = function()
+            local lo = Current()
+            local class = lo and lo.class or "rifleman"
+            if kind and RL.Skips(class, kind) then surface.PlaySound("buttons/button10.wav") return end
+            if kind == "medical" and lo and table.HasValue(lo.medical, item.id) then
+                table.RemoveByValue(lo.medical, item.id)
+                return Changed()
+            end
+            if BlockedReason(item, field, kind) then
+                surface.PlaySound("buttons/button10.wav")
+                return
+            end
+            lo = Edit()
+            if kind == "medical" or kind == "explosives" then
+                table.insert(lo[kind], item.id)
+            else
+                lo[field] = item.id
+            end
+            Changed()
+        end
+        if kind == "explosives" then
+            btn.DoRightClick = function()
+                local lo = Current()
+                if not lo or RL.Count(lo.explosives, item.id) == 0 then return end
+                for i = #lo.explosives, 1, -1 do
+                    if lo.explosives[i] == item.id then table.remove(lo.explosives, i) break end
+                end
+                Changed()
+            end
+        end
+    end
+
+    UpdateUI = function()
+        loadoutScroll:Clear()
+        local lo = Current()
+        title:SetText(slot == 1 and "REBEL" or "REBEL - BACKUP")
+        title:SizeToContents()
+        if lo then
+            lblStatus:SetText("MEDICAL " .. #lo.medical .. "/" .. RL.MaxMedical .. "   EXPLOSIVES " .. #lo.explosives .. "/" .. RL.MaxExplosives)
+        else
+            lblStatus:SetText(slot == 1 and "RANDOM GEAR" or "NO BACKUP")
+        end
+
+        AddCategory("CLASS")
+        for _, item in ipairs(RL.Classes) do AddItem(item, "class") end
+        AddCategory("PRIMARY")
+        for _, item in ipairs(RL.Primary) do AddItem(item, "primary") end
+        AddCategory("SIDEARM")
+        for _, item in ipairs(RL.Secondary) do AddItem(item, "secondary") end
+        AddCategory("MEDICAL (up to " .. RL.MaxMedical .. ")")
+        for _, item in ipairs(RL.Medical) do AddItem(item, "medical", "medical") end
+        AddCategory("EXPLOSIVES (up to " .. RL.MaxExplosives .. ")")
+        for _, item in ipairs(RL.Explosives) do AddItem(item, "explosives", "explosives") end
+        AddCategory("ARMOR - BODY")
+        for _, item in ipairs(RL.Vest) do AddItem(item, "vest") end
+        AddCategory("ARMOR - HELMET")
+        for _, item in ipairs(RL.Helmet) do AddItem(item, "helmet") end
+        AddCategory("ARMOR - FACE")
+        for _, item in ipairs(RL.Face) do AddItem(item, "face") end
+    end
+    UpdateUI()
+end
+
 function hg.DrawLoadoutMenu(parentPanel)
     parentPanel:SetAlpha(0)
     parentPanel.Paint = function(self, w, h)
@@ -1460,7 +1900,7 @@ function hg.DrawLoadoutMenu(parentPanel)
     local subtitle = vgui.Create("DLabel", parentPanel)
     subtitle:SetFont(TRAITOR_MENU_FONT)
     subtitle:SetTextColor(Color(200, 200, 200, 180))
-    subtitle:SetText("Choose which side you want to configure.")
+    subtitle:SetText("Choose which loadout you want to configure.")
     subtitle:SizeToContents()
     subtitle:SetPos(MenuUnit(48), MenuUnit(90))
 
@@ -1472,7 +1912,7 @@ function hg.DrawLoadoutMenu(parentPanel)
     local cardAreaY = sh * 0.22
     local cardAreaW = sw * 0.78
     local cardAreaH = sh * 0.58
-    local cardWidth = cardAreaW * 0.47
+    local cardWidth = cardAreaW * 0.31
     local cardHeight = cardAreaH
     local cardOffscreenOffset = MenuUnit(80)
     local cardHoverScale = 1.035
@@ -1496,6 +1936,14 @@ function hg.DrawLoadoutMenu(parentPanel)
             points = "30 POINTS",
             align = "right",
             color = Color(191, 0, 0)
+        },
+        {
+            roleId = "rebel",
+            title = "Rebel",
+            desc = "Class, guns, meds, armor",
+            points = "CO-OP",
+            align = "middle",
+            color = Color(0, 173, 43)
         }
     }
 
@@ -1508,9 +1956,13 @@ function hg.DrawLoadoutMenu(parentPanel)
         card.HoveredLerp = 0
         card.AppearLerp = 0
         card.StartTime = CurTime()
-        card.TargetX = info.align == "left" and cardAreaX or cardAreaX + cardAreaW - card.BaseW
+        card.TargetX = info.align == "left" and cardAreaX or info.align == "middle" and cardAreaX + (cardAreaW - card.BaseW) * 0.5 or cardAreaX + cardAreaW - card.BaseW
         card.TargetY = cardAreaY
-        card:SetPos(info.align == "left" and -card.BaseW - cardOffscreenOffset or sw + cardOffscreenOffset, card.TargetY)
+        if info.align == "middle" then
+            card:SetPos(card.TargetX, sh + cardOffscreenOffset)
+        else
+            card:SetPos(info.align == "left" and -card.BaseW - cardOffscreenOffset or sw + cardOffscreenOffset, card.TargetY)
+        end
         card.Think = function(self)
             self.HoveredLerp = LerpFT(0.2, self.HoveredLerp or 0, self:IsHovered() and 1 or 0)
             self.AppearLerp = math.Clamp((CurTime() - self.StartTime) / 0.28, 0, 1)
@@ -1529,12 +1981,18 @@ function hg.DrawLoadoutMenu(parentPanel)
             draw.RoundedBox(0, 0, 0, w, h, Color(0, 0, 0, 235))
             surface.SetDrawColor(255, 255, 255, 120 + hover * 135)
             surface.DrawOutlinedRect(0, 0, w, h, 1)
-            draw.SimpleText(info.title, "ZCity_Menu_Small", w * 0.5, h * cardTitleY, color_whitey, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+            surface.SetFont("ZCity_Menu_Small")
+            local titleFont = surface.GetTextSize(info.title) > w * 0.92 and "ZCity_Menu_Settings_Small" or "ZCity_Menu_Small"
+            draw.SimpleText(info.title, titleFont, w * 0.5, h * cardTitleY, color_whitey, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
             draw.SimpleText(info.points, TRAITOR_MENU_FONT, w * 0.5, h * cardPointsY, Color(225, 225, 225, 230), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
             draw.SimpleText(info.desc, TRAITOR_MENU_FONT, w * 0.5, h * cardDescY, Color(225, 225, 225, 210), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
         end
         card.DoClick = function()
             surface.PlaySound(SOUND_MENU_SELECT)
+            if info.roleId == "rebel" then
+                OpenRebelEditor(parentPanel)
+                return
+            end
             OpenRoleEditor(parentPanel, info.roleId, parentPanel)
         end
     end

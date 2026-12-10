@@ -6,6 +6,7 @@
 --;; - same organs, armor, limb strength and limits as a player in Combine gear; engine health plays no part
 --;; - everything that stuns or knocks down a player (hg.Fake, hg.StunPlayer, hg.LightStunPlayer) works on them
 --;; - pain, shock or blackout drops them as a ragdoll; they get back up if they recover
+--;;   (not Combine soldiers and Metrocops: they stay down until they die. Switch: "ulx combinegetup" (!combinegetup))
 --;; - ruined arms spoil their aim or make them drop the gun
 --;; Off = the old behaviour: they have an organism, but die the moment they would fall over.
 --;; ===================================
@@ -15,6 +16,9 @@ local N = hg.NPCOrganism
 local enabled = CreateConVar("zb_coop_combine_organism", "1", FCVAR_ARCHIVE + FCVAR_NOTIFY, "Combine and ordinary citizens in CO-OP use the full organism system like players", 0, 1)
 
 local outside = CreateConVar("zb_npc_organism", "1", FCVAR_ARCHIVE + FCVAR_NOTIFY, "Human NPCs use the full organism system like players in every mode except CO-OP, which has zb_coop_combine_organism", 0, 1)
+
+local getup = CreateConVar("zb_combine_getup", "0", FCVAR_ARCHIVE + FCVAR_NOTIFY, "Combine soldiers and Metrocops get back up after being knocked down (0 = they stay down until they die)", 0, 1)
+local STAY_DOWN = {npc_combine_s = true, npc_metropolice = true}
 
 -- People only: the organs, bones and limbs are those of a human body.
 local CLASSES = {npc_combine_s = true, npc_metropolice = true, npc_citizen = true}
@@ -230,7 +234,12 @@ function N.Think(npc, org, dt)
         if d.incap > INCAPACITATED_TIME or d.time > MAX_DOWN_TIME then N.Kill(npc, org) return end
     elseif d then
         d.time = d.time + dt
-        if d.time > MIN_DOWN_TIME then N.StandUp(npc) return end
+        if STAY_DOWN[npc:GetClass()] and not getup:GetBool() then
+            if d.time > MAX_DOWN_TIME then N.Kill(npc, org) return end -- lying there, until it is over
+        elseif d.time > MIN_DOWN_TIME then
+            N.StandUp(npc)
+            return
+        end
     end
 
     if d then
