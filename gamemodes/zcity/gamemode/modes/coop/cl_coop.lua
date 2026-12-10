@@ -118,6 +118,37 @@ hook.Add("HUDPaint", "Coop_StoryPoint", function()
     draw.SimpleTextOutlined(text, "ZB_InterfaceMedium", ScrW() * 0.5, ScrH() * 0.04, colSub, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER, 1, colBack)
 end)
 
+-- Story point reached: a banner at the top of the screen for a few seconds (server: sv_coop_story.lua)
+local reached = {at = 0, who = ""}
+local REACHED_TIME = 4
+net.Receive("coop_story_reached", function()
+    reached.at = CurTime()
+    reached.who = net.ReadString()
+    surface.PlaySound("buttons/button17.wav")
+end)
+
+hook.Add("HUDPaint", "Coop_StoryReached", function()
+    local t = CurTime() - reached.at
+    if reached.at <= 0 or t > REACHED_TIME then return end
+    -- fade in over 0.25 s, out over the last second
+    local alpha = math.Clamp(math.min(t / 0.25, (REACHED_TIME - t) / 1), 0, 1)
+
+    local scrw, scrh = ScrW(), ScrH()
+    local w, h = math.max(scrw * 0.24, 340), math.max(scrh * 0.075, 70)
+    -- below the exit countdown box when that is up
+    local y = (GetGlobalFloat("coop_exit_at", 0) > CurTime() and scrh * 0.15 or scrh * 0.06) - (1 - math.min(t / 0.25, 1)) * 12
+    local x = scrw * 0.5 - w * 0.5
+
+    surface.SetDrawColor(colBack.r, colBack.g, colBack.b, colBack.a * alpha)
+    surface.DrawRect(x, y, w, h)
+    surface.SetDrawColor(colBar.r, colBar.g, colBar.b, 255 * alpha)
+    surface.DrawRect(x, y, w, 3)
+
+    local sub = reached.who ~= "" and (reached.who .. " reached it, the story moves on") or "The story moves on"
+    draw.SimpleText("STORY POINT REACHED", "ZB_InterfaceMediumLarge", scrw * 0.5, y + h * 0.4, Color(colText.r, colText.g, colText.b, 255 * alpha), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+    draw.SimpleText(sub, "ZB_InterfaceMedium", scrw * 0.5, y + h * 0.75, Color(colSub.r, colSub.g, colSub.b, 255 * alpha), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+end)
+
 -- First map: rebels wait on the platform (server: sv_coop_wait.lua)
 hook.Add("HUDPaint", "Coop_WaitForGordon", function()
     local ply = LocalPlayer()

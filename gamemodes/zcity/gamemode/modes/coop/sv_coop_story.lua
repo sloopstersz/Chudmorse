@@ -21,6 +21,7 @@ local cvHits = CreateConVar("zb_coop_story_hits", "3", FCVAR_ARCHIVE, "Hits from
 local cvLaser = CreateConVar("zb_coop_story_laser_after", "3", FCVAR_ARCHIVE, "Which time a story character is angered brings the laser: 3 = the third (0 = never)", 0, 20)
 
 util.AddNetworkString("coop_story_laser")
+util.AddNetworkString("coop_story_reached") -- the banner at the top of the screen (cl_coop.lua)
 local LASER_CHARGE, LASER_BEAM = 0.7, 0.5 -- seconds of aiming, then of firing (cl_coop_laser.lua)
 local HIT_GAP = 0.25     -- a shotgun blast or a burst is one hit
 local HIT_MEMORY = 20    -- seconds until earlier hits are forgiven
@@ -1069,6 +1070,16 @@ local function Show(here, need, at, leaving)
     SetGlobalFloat("coop_story_at", at)
 end
 
+-- Banner at the top of everybody's screen when a story point goes off. Several at once only show once.
+local lastAnnounce = 0
+local function Announce(who)
+    if CurTime() - lastAnnounce < 3 then return end
+    lastAnnounce = CurTime()
+    net.Start("coop_story_reached")
+    net.WriteString(IsValid(who) and who:IsPlayer() and who:Nick() or "")
+    net.Broadcast()
+end
+
 local lastPos = {}
 local function WatchGates()
     if not next(Gates) then Show(0, 0, 0, false) return end
@@ -1131,6 +1142,7 @@ local function WatchGates()
                     if not single then S.LeftBehind(alive, gate.been, gate.leaves) end
                     FireOutputs(trigger.CoopOutputs, TOUCH, new or gate.who, trigger)
                     SafeRemoveEntityDelayed(trigger, 0.1) -- what trigger_once does
+                    Announce(gate.who or new)
                 elseif not single then
                     local at = gate.leaveAt or goesAt
                     if not best or (gate.leaveAt and not best.leaving) or (at > 0 and (best.at == 0 or at < best.at) and (gate.leaveAt ~= nil) == best.leaving) then
