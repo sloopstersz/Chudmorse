@@ -279,21 +279,76 @@ local math_abs, math_Approach, math_AngleDifference, math_Clamp, math_cos, math_
 			return k
 		end
 
-		local function hg_SyncedBodySpeed(ply, org, consmul)
+		-- A new value does not start right away. The server picks a later command number for it and sends both ahead,
+		-- so the client already knows it when it gets to that command and both switch on exactly the same move.
+		-- Before, the client had already run its newest moves with the old value and had to correct itself every time
+		-- stamina, pain, adrenaline or blood moved the value a step (felt as a stutter while running or strafing).
+		local function hg_BodySpeedLead(ply)
+			return math_Clamp(math.ceil(ply:Ping() / 1000 / engine.TickInterval()) + 4, 4, 48)
+		end
+
+		local function hg_ApplyBodySpeed(ply, k)
+			ply.hg_bodyspeed = k
+			ply.hg_bodyspeedAt = nil
+			ply:SetNW2Float("hg_bodyspeed", k)
+			ply:SetNW2Int("hg_bodyspeed_at", 0)
+		end
+
+		local function hg_SyncedBodySpeed(ply, org, consmul, number)
 			if CLIENT then
 				local k = ply:GetNW2Float("hg_bodyspeed", -1)
-				return k >= 0 and k or hg_BodySpeed(org, consmul)
+				if k < 0 then return hg_BodySpeed(org, consmul) end
+				local at = ply:GetNW2Int("hg_bodyspeed_at", 0)
+				if at > 0 and number > 0 and number >= at then
+					return ply:GetNW2Float("hg_bodyspeed_next", k)
+				end
+				return k
 			end
+
+			if not ply.hg_bodyspeed then
+				hg_ApplyBodySpeed(ply, math_Round(hg_BodySpeed(org, consmul) * 64) / 64)
+				return ply.hg_bodyspeed
+			end
+
+			if ply.hg_bodyspeedAt then
+				if number <= 0 or number >= ply.hg_bodyspeedAt then
+					hg_ApplyBodySpeed(ply, ply.hg_bodyspeedPending)
+				end
+				return ply.hg_bodyspeed
+			end
+
 			local now = CurTime()
-			if not ply.hg_bodyspeed or (ply.hg_bodyspeedNext or 0) <= now then
+			if (ply.hg_bodyspeedNext or 0) <= now then
 				ply.hg_bodyspeedNext = now + 0.1
 				local k = math_Round(hg_BodySpeed(org, consmul) * 64) / 64 -- small steps are not worth a message
 				if ply.hg_bodyspeed ~= k then
-					ply.hg_bodyspeed = k
-					ply:SetNW2Float("hg_bodyspeed", k)
+					if number > 0 then
+						local at = number + hg_BodySpeedLead(ply)
+						ply.hg_bodyspeedPending = k
+						ply.hg_bodyspeedAt = at
+						ply:SetNW2Float("hg_bodyspeed_next", k)
+						ply:SetNW2Int("hg_bodyspeed_at", at)
+					else
+						hg_ApplyBodySpeed(ply, k) -- bots have no command numbers and nothing to predict
+					end
 				end
 			end
 			return ply.hg_bodyspeed
+		end
+
+		-- Ping as the server sees it. The client's own Ping() is older and different, so near the limit the two sides
+		-- used to disagree after every landing.
+		local function hg_HighPing(ply)
+			if SERVER and (ply.hg_highpingNext or 0) <= CurTime() then
+				ply.hg_highpingNext = CurTime() + 1
+				local ping, high = ply:Ping(), ply:GetNW2Bool("hg_highping", false)
+				if high and ping < 40 then
+					ply:SetNW2Bool("hg_highping", false)
+				elseif not high and ping >= 50 then
+					ply:SetNW2Bool("hg_highping", true)
+				end
+			end
+			return ply:GetNW2Bool("hg_highping", false)
 		end
 
 		-- No crouching again for a moment after standing up. The server did this alone, so every client disagreed.
@@ -663,8 +718,7 @@ local math_abs, math_Approach, math_AngleDifference, math_Clamp, math_cos, math_
 			//local new_inertia = approach_vector_smooth(ply.MovementInertia, inertia_to, hg.lerpFrameTime2(0.075, delta_time))
 		if !on_ground then
 			ply.MovementInertia = ply.LastVelocity
-			local ping = ply:Ping()
-			if ping >= 45 and ply.MovementInertia:Length2D() > run_speed * 1.25 then
+			if hg_HighPing(ply) and ply.MovementInertia:Length2D() > run_speed * 1.25 then
 				ply.MovementInertia = ply.MovementInertia:GetNormalized() * run_speed * 1.25
 			end
 			end
@@ -682,7 +736,7 @@ local math_abs, math_Approach, math_AngleDifference, math_Clamp, math_cos, math_
 
 			local forward_move, side_move = calc_forward_side_moves(ply.MovementInertia, ply_angles)
 
-			if(CLIENT)then
+			if CLIENT and IsFirstTimePredicted() then -- a re-run of an old move must not tilt the camera again
 				ply.MovementInertiaAddView = ply.MovementInertiaAddView or Angle(0,0,0)
 				ply.MovementInertiaAddView.r = ply.MovementInertiaAddView.r + side_move * delta_time * inertia_len * 0.03
 				ply.MovementInertiaAddView.p = ply.MovementInertiaAddView.p + math_abs(side_move) * delta_time * inertia_len * 0.01
@@ -691,7 +745,7 @@ local math_abs, math_Approach, math_AngleDifference, math_Clamp, math_cos, math_
 
 		local move = (ply.hg_isJogging and (run_speed * 0.55) or run_speed) * 1.1
 		local k = 1 * weightmul
-		k = k * hg_SyncedBodySpeed(ply, org, consmul)
+		k = k * hg_SyncedBodySpeed(ply, org, consmul, command_number)
 		local carryent = ply:GetNetVar("carryent")
 		local carryent2 = ply:GetNetVar("carryent2")
 		local validCarryEnt = IsValid(carryent)
@@ -830,7 +884,7 @@ local math_abs, math_Approach, math_AngleDifference, math_Clamp, math_cos, math_
 			inertia_len = inertia_len + 200 * math_Round(org.noradrenaline, 1)
 		end
 
-		if ply:Ping() >= 45 and ply.hg_LastLandingTime and ply.hg_LastLandingTime + 0.35 > curTime then
+		if hg_HighPing(ply) and ply.hg_LastLandingTime and ply.hg_LastLandingTime + 0.35 > curTime then
 			inertia_len = math_min(inertia_len, run_speed * 1.1)
 		end
 		mv:SetMaxSpeed(inertia_len)
