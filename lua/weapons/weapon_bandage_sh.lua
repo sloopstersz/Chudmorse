@@ -40,7 +40,34 @@ SWEP.BandageUseTime = 3.2
 SWEP.BandageMinUseTime = 1.2
 SWEP.BandageSequenceTime = 139 / 30
 SWEP.BandageAnimStart = 0.5
-SWEP.BandageAnimEndTrim = 0.7
+-- Seconds cut off the end of the wrap sequence (its own speed). Was 0.7; the animation now
+-- ends half a second earlier, and the bandage finishes when it does.
+SWEP.BandageAnimEndTrim = 1.2
+-- How fast the wrap animation may play compared to its own speed. The heal time still
+-- depends on the wounds, but it is kept inside this range so the animation never turns
+-- into a 3x blur on small cuts or a slow-motion crawl on big ones.
+-- With the defaults the bandage takes 2.1s to 4.3s (2.5s to 4.9s before the earlier end,
+-- 1.2s to 5.1s originally).
+-- Right-clicking another player applies the bandage instantly (no hold, no animation).
+-- chud_bandage_debug 1 (server/host) prints what each instant bandage did and what clients receive.
+if not ConVarExists("chud_bandage_debug") then
+	CreateConVar("chud_bandage_debug", "0", FCVAR_REPLICATED, "Print what instant bandages do (server) and receive (client)")
+end
+if CLIENT then
+	hook.Add("OnNetVarSet", "chud_bandage_debug", function(index, key, var)
+		if key ~= "bandaged_limbs" then return end
+		local cv = GetConVar("chud_bandage_debug")
+		if not cv or not cv:GetBool() then return end
+		local limbs = {}
+		for bone in pairs(istable(var) and var or {}) do limbs[#limbs + 1] = tostring(bone) end
+		print(string.format("[chud_bandage] client got bandaged limbs for %s: %s", tostring(Entity(index)),
+			#limbs > 0 and table.concat(limbs, ", ") or "NONE"))
+	end)
+end
+SWEP.InstantHealOthers = true
+SWEP.InstantHealCooldown = 0.5 -- seconds before the next right-click can bandage again
+SWEP.BandageMaxAnimRate = 1.6
+SWEP.BandageMinAnimRate = 0.8
 SWEP.AnimBlendTime = 0.3
 SWEP.AnimBlendHands = false
 SWEP.AnimBlendMeshes = false
@@ -1314,6 +1341,38 @@ function SWEP:StartBandageTPIK(target, button)
 	if not SERVER or self.bandageTPIKUsing or self.bandageTPIKAwaitRelease or self._reverseToIdle then return end
 	if not self:CanBandageTPIK(target) then return end
 
+	-- Right-click on someone else: the bandage is applied at once (no hold, no animation).
+	-- Holding the button down still only applies one bandage per click.
+	if self.InstantHealOthers and button == IN_ATTACK2 then
+		self.bandageTPIKAwaitRelease = true
+		self:SetNextSecondaryFire(CurTime() + (self.InstantHealCooldown or 0.5))
+		-- Applied on the next server tick instead of inside the predicted right-click, the same kind of
+		-- context the old hold-to-bandage finish ran in (and the healer hears the sound: sounds made
+		-- inside their own predicted attack are not sent back to them).
+		timer.Simple(0, function()
+			if not IsValid(self) or not IsValid(target) then return end
+			local owner = self:GetOwner()
+			if not IsValid(owner) then return end
+			local sndOwner = IsValid(owner.FakeRagdoll) and owner.FakeRagdoll or owner
+			sndOwner:EmitSound("weapons/nmrih/items/bandage/bandage_apply_0" .. math.random(1, 2) .. ".wav", 60, 100)
+			local debug = GetConVar("chud_bandage_debug")
+			debug = debug and debug:GetBool()
+			local org = target.organism
+			local woundsBefore = org and org.wounds and #org.wounds or 0
+			local done = self:Heal(target, self.mode)
+			if done and self.PostHeal and IsValid(self) then self:PostHeal(target, self.mode) end
+			if IsValid(self) then self:SetNetVar("modeValues", self.modeValues) end
+			if debug then
+				local limbs = {}
+				for bone in pairs(target.bandaged_limbs or {}) do limbs[#limbs + 1] = tostring(bone) end
+				print(string.format("[chud_bandage] instant bandage on %s: done=%s wounds %d -> %d, bandaged limbs on server: %s",
+					tostring(target), tostring(done), woundsBefore, org and org.wounds and #org.wounds or 0,
+					#limbs > 0 and table.concat(limbs, ", ") or "NONE"))
+			end
+		end)
+		return
+	end
+
 	self.bandageTPIKUsing = true
 	self.bandageTPIKAwaitRelease = true
 	self.bandageTPIKTarget = target
@@ -1323,7 +1382,11 @@ function SWEP:StartBandageTPIK(target, button)
 	local fullUseTime = self:GetBandageTPIKUseTime(target)
 	local endCycle = 1 - self.BandageAnimEndTrim / self.BandageSequenceTime
 	local visibleFraction = endCycle
-	self.bandageTPIKUseTime = math.max(fullUseTime * visibleFraction, self.BandageMinUseTime)
+	-- Seconds the played part of the sequence (cycle 0 to endCycle) takes at its own speed.
+	local naturalTime = endCycle * self.BandageSequenceTime
+	local fastest = naturalTime / math.max(self.BandageMaxAnimRate or 1, 0.01)
+	local slowest = naturalTime / math.max(self.BandageMinAnimRate or 1, 0.01)
+	self.bandageTPIKUseTime = math.Clamp(fullUseTime * visibleFraction, math.max(fastest, self.BandageMinUseTime), math.max(slowest, fastest))
 	self.bandageTPIKEndTime = CurTime() + self.bandageTPIKUseTime
 	self.bandageTPIKSounds = 0
 	self:SetNextPrimaryFire(self.bandageTPIKEndTime)
@@ -1510,4 +1573,4 @@ end
 
 function SWEP:GetNPCRestTimes()
 	return 0.1, 0.1
-end
+end
