@@ -681,6 +681,13 @@ hook.Add("Think", "Fake", function()
 		power = power * org.consciousness
 		ragdoll.power = power
 
+		-- a choked (Brawler) victim gets weaker as they run out of air
+		if ragdoll.StrangleLocked and org.o2 and org.o2.range and org.o2.range > 0 then
+			local o2frac = math.Clamp((org.o2[1] or 0) / org.o2.range, 0, 1)
+			power = power * (0.1 + (0.6 - 0.1) * o2frac)
+			ragdoll.power = power
+		end
+
 		local inmove = false
 		
 		local ragdollcombat = hg.RagdollCombatInUse(ply)

@@ -152,13 +152,13 @@ local RoleConfigs = {
         saveFile = "zcity_traitor_loadout.txt",
         presetFile = "zcity_traitor_presets.txt",
         skillsets = {
-            ["martialartist"] = {cost = 30, name = "Martial Artist", desc = "Nunchucks, enhanced martial arts and Alt + E takedowns. Dragon Style adds Yakuza takedowns."},
             ["none"] = {cost = 0, name = "None", desc = "You spent time collecting supplies and weapons instead of building a real specialty."},
             ["infiltrator"] = {cost = 15, name = "Infiltrator", desc = "Break necks and disguise as victims."},
             ["assassin"] = {cost = 15, name = "Assassin", desc = "Better gun control and more endurance."},
             ["damned"] = {cost = 30, name = "Damned", desc = "You start with nothing."},
             ["chemist"] = {cost = 10, name = "Chemist", desc = "Detect chemicals in the air."},
-            ["fox"] = {cost = 5, name = "Technician", desc = "Scan and activate map traps through the radial menu."}
+            ["fox"] = {cost = 5, name = "Technician", desc = "Scan and activate map traps through the radial menu."},
+            ["brawler"] = {cost = 30, name = "Brawler", desc = "Devastating 1.85x melee. ALT + E with bare hands to choke, or from behind with a melee weapon to execute. No firearms and fragile from behind.", meleeOnly = true}
   },
         items = {
 		    ["weapon_pm9"] = {cost = 12, name = "PM9 Evil Gun"},
@@ -578,7 +578,6 @@ local function SanitizeLoadout(config, rawLoadout)
         end
     end
 
-    normalizedLoadout.dragonstyle = normalizedLoadout.skillset == "martialartist" and rawLoadout.dragonstyle == true and ChudDragonStyle and ChudDragonStyle.Unlocked(LocalPlayer()) or false
 
     local totalPoints = 0
     if config.skillsets and config.skillsets[normalizedLoadout.skillset] then
@@ -1235,37 +1234,6 @@ local function OpenRoleEditor(parentPanel, roleId, returnPanel)
                     SaveLoadout(roleId)
                     UpdateUI()
                     surface.PlaySound(SOUND_MENU_SELECT)
-                end
-                if id == "martialartist" and state.loadout.skillset == "martialartist" then
-                    local upgrade = vgui.Create("DButton", loadoutScroll)
-                    upgrade:Dock(TOP)
-                    upgrade:SetTall(MenuUnit(TRAITOR_LIST_BUTTON_HEIGHT))
-                    upgrade:DockMargin(MenuUnit(20), 0, 0, MenuUnit(TRAITOR_BUTTON_SPACING))
-                    upgrade:SetText("")
-                    upgrade.Paint = function(s, w, h)
-                        local unlocked = ChudDragonStyle and ChudDragonStyle.Unlocked(LocalPlayer())
-                        local bgColor = state.loadout.dragonstyle and Color(100, 100, 100, 150) or Color(25, 25, 25, 150)
-                        if s:IsHovered() then bgColor = Color(140, 140, 140, 150) end
-                        draw.RoundedBox(0, 0, 0, w, h, bgColor)
-                        surface.SetDrawColor(200, 200, 200, 50)
-                        surface.DrawOutlinedRect(0, 0, w, h)
-                        draw.SimpleText("↳ Dragon Style", TRAITOR_MENU_FONT, MenuUnit(10), h / 2, color_white, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-                        local label = not unlocked and "15000 EXP REQUIRED" or (state.loadout.dragonstyle and "EQUIPPED" or "")
-                        draw.SimpleText(label, TRAITOR_MENU_FONT, w - MenuUnit(10), h / 2, not unlocked and Color(255, 40, 40) or Color(100, 255, 100), TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
-                    end
-                    upgrade.OnCursorEntered = function()
-                        lblPreviewName:SetText("Dragon Style (0 pts)")
-                        lblPreviewDesc:SetText("Requires Martial Artist and 15,000 total EXP. Adds Yakuza takedowns. EXP is not spent.")
-                    end
-                    upgrade.DoClick = function()
-                        if state.loadout.skillset ~= "martialartist" or not (ChudDragonStyle and ChudDragonStyle.Unlocked(LocalPlayer())) then
-                            surface.PlaySound("buttons/button10.wav") return
-                        end
-                        state.loadout.dragonstyle = not state.loadout.dragonstyle
-                        SaveLoadout(roleId)
-                        UpdateUI()
-                        surface.PlaySound(SOUND_MENU_SELECT)
-                    end
                 end
             end
         end

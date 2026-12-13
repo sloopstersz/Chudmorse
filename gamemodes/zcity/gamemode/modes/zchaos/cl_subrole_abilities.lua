@@ -68,6 +68,42 @@ end)
 --//
 
 --\\Chemical resistance
+--\\Choke
+net.Receive("CHAOS_BeingVictimOfChoke", function(len, ply)
+	LocalPlayer().BeingVictimOfChoke = net.ReadBool()
+
+	if(LocalPlayer().BeingVictimOfChoke)then
+		BeingVictimOfChokeResetTime = CurTime() + 5
+	else
+		BeingVictimOfChokeResetTime = nil
+	end
+end)
+
+net.Receive("CHAOS_ChokingOther", function(len, ply)
+	local status = net.ReadBool()
+	local attacker_ply = net.ReadEntity()
+
+	if(status)then
+		local other_ply = net.ReadEntity()
+
+		if(IsValid(attacker_ply) and attacker_ply == LocalPlayer())then
+			MODE.StartChokingOther(LocalPlayer(), other_ply)
+		end
+	else
+		if(IsValid(attacker_ply) and attacker_ply == LocalPlayer())then
+			MODE.StopChokingOther(LocalPlayer())
+		end
+	end
+end)
+
+net.Receive("CHAOS_ChokeProgress", function(len, ply)
+	local ply = LocalPlayer()
+	if(ply.Ability_Choke)then
+		ply.Ability_Choke.Progress = net.ReadFloat()
+	end
+end)
+--//
+
 net.Receive("CHAOS_UpdateChemicalResistance", function(len, ply)
 	local chemical_name = net.ReadString()
 	

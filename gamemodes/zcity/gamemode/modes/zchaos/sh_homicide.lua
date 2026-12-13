@@ -110,11 +110,11 @@ local LegacyTraitorLoadout = {
 }
 
 local TraitorSkillsetSubRoles = {
-    ["martialartist"] = "traitor_martialartist",
 	["fox"] = "traitor_fox",
 	["infiltrator"] = "traitor_infiltrator",
 	["assassin"] = "traitor_assasin",
 	["chemist"] = "traitor_chemist",
+	["brawler"] = "traitor_brawler",
 }
 
 -- Loadout menu "Extra Ammo" add-ons -> the gun they belong to (cl_menu_traitor.lua addons)
@@ -130,15 +130,14 @@ local function ApplyTraitorLoadout(ply)
 	if not loadout.skillset and not istable(loadout.weapons) then loadout = LegacyTraitorLoadout end
 
 	local skillset = loadout.skillset or "none"
-    if SERVER then
-        ply:SetNWBool("ChudDragonStyle", skillset == "martialartist" and loadout.dragonstyle == true and ChudDragonStyle and ChudDragonStyle.Unlocked(ply) or false)
-    end
 	if SERVER then ply.ChudAppliedTraitorSkillset = skillset end
 	local weaponsList = loadout.weapons or {}
 	ply.SubRole = TraitorSkillsetSubRoles[skillset] or ply.SubRole
 
 	ply.organism.stamina.max = 220
 	ply.organism.recoilmul = 1
+	ply.MeleeDamageMul = nil
+	ply.BrawlerMeleeApplied = nil
 
 	if skillset == "infiltrator" then
 		-- Infiltrator specifics
@@ -147,18 +146,11 @@ local function ApplyTraitorLoadout(ply)
 		ply.organism.stamina.max = 300
 	elseif skillset == "chemist" then
 		if CleanChemicalsOfPlayer then CleanChemicalsOfPlayer(ply) end
-	elseif skillset == "martialartist" then
-		ply.organism.stamina.max = 340
-		ply.organism.legstrength = 1.5		-- stronger kicks
-		ply.organism.meleespeed = 1.35		-- faster fists
-		ply.organism.painresist = 0.6		-- pain resistance
-		ply.MeleeDamageMul = 1.4			-- stronger fists and nunchucks
-		ply.MAMeleeApplied = true
-		if file.Exists("models/models/danguyen/c_nunchucks.mdl", "GAME") then
-			ply:Give("weapon_hg_nunchuks")
-		else
-			ply:ChatPrint("[Martial Artist] The nunchucks content isn't installed on this server, so you start without them.")
-		end
+	elseif skillset == "brawler" then
+		ply.organism.stamina.max = 300
+		ply.organism.painresist = 0.8
+		ply.MeleeDamageMul = 1.85			-- devastating fists and melee
+		ply.BrawlerMeleeApplied = true
 	end
 
 	local inv = ply:GetNetVar("Inventory", {})
@@ -196,6 +188,12 @@ local function ApplyTraitorLoadout(ply)
 					end
 				end
 			end)
+		elseif ply.SubRole == "traitor_brawler" then
+			-- Brawler: melee only, every gun / tool in the loadout is skipped
+			local wstore = weapons.GetStored(wep)
+			if wstore and wstore.Category == "Weapons - Melee" then
+				ply:Give(wep)
+			end
 		else
 			local w = ply:Give(wep)
 			if wep == "weapon_zoraki" then
@@ -301,11 +299,13 @@ MODE.ApplyTraitorLoadout = ApplyTraitorLoadout
 MODE.ApplyHeroLoadout = ApplyHeroLoadout
 
 MODE.SubRoles = {
-    ["traitor_martialartist"] = {
-        Name = "MARTIAL ARTIST",
-        Description = "Martial Artist: nunchucks, enhanced martial arts, and Alt + E takedowns. Requires 15,000 total EXP.",
-        Objective = "Use martial arts and your loadout to eliminate your targets.",
-    },
+	["traitor_brawler"] = {
+		Name = "Brawler",
+		Description = "A bare-knuckle brawler. Devastating 1.85x melee. ALT + E with bare hands to choke, or from behind with a melee weapon to execute. No firearms and fragile from behind.",
+		Objective = "Use your fists and grapples to eliminate your targets.",
+		SpawnFunction = function(ply)
+		end,
+	},
     ["traitor_fox"] = {
         Name = "Technician",
         Description = "Use the radial menu to scan for map traps. Aim at a trap and press E to activate it.",
