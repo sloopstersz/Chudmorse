@@ -34,6 +34,7 @@ function MODE:BuildChaosLoot()
     local pool, seen = {}, {}
     local function Add(class, tab)
         if not isstring(class) or class == "" or excluded[class] or seen[class] then return end
+        if hg.LootBlocked and hg.LootBlocked[class] then return end -- sv_lootspawn.lua: never loot (revive syringe)
         seen[class] = true
         pool[#pool + 1] = {class = class, tab = tab}
     end

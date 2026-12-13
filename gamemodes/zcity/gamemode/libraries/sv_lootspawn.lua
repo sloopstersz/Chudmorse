@@ -191,6 +191,10 @@ for model in pairs(hg.props) do
 	prop_models[#prop_models + 1] = model
 end
 
+-- Never comes out of a box, in any mode (CHAOS checks this too). They still work when someone has one.
+hg.LootBlocked = hg.LootBlocked or {}
+hg.LootBlocked["weapon_chud_revive"] = true -- revive syringe: CO-OP medics only
+
 local developer = GetConVar("developer")
 local string_lower = string.lower
 local string_find = string.find
@@ -339,6 +343,7 @@ function hg.GenerateLoot(ply,ent,func)
 		
 		if not entName then return end
 		if string.find(entName,"*") then return end
+		if hg.LootBlocked[entName] then return end
 
 		if string.find(entName,"ent_armor_") then Tab = "Armor" end
 

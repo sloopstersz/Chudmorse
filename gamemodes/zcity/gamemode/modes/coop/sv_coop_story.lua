@@ -1120,11 +1120,16 @@ local function WatchGates()
             if here == 0 then
                 gate.first, gate.leaveAt, gate.since = nil, nil, nil
             else
-                gate.first = gate.first or now
+                -- The "goes on anyway" timer only runs while enough of the team is there (zb_coop_story_timer_percent).
+                if here >= C.StoryTimerNeeds(total) then
+                    gate.first = gate.first or now
+                else
+                    gate.first = nil
+                end
                 -- On the first map the others join in further on, so what lies before that is up to whoever rides the train.
                 local single = not C.WaitForAll(2) or S.OnlyGordons((mins + maxs) / 2)
                 local need, wait = together and total or C.StoryNeeds(total), C.StoryWait()
-                local goesAt = wait > 0 and gate.first + wait or 0
+                local goesAt = wait > 0 and gate.first and gate.first + wait or 0
                 local enough = single or gate.leaveAt ~= nil or here >= need or (goesAt > 0 and now >= goesAt)
 
                 if enough and not single and gate.leaves and here < #alive then
