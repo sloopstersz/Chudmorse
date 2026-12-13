@@ -94,7 +94,7 @@ net.Receive("HMCD_RoundStart",function()
 			MODE.RoundBeginSound = nil
 		end
 
-		MODE.RoundBeginSound = CreateSound(LocalPlayer(), "rem_newroundcommence.mp3")
+		MODE.RoundBeginSound = CreateSound(LocalPlayer(), "chud_hmcdfestivecommence.mp3")
 		MODE.RoundBeginSound:PlayEx(1, 100)
 	end
 
@@ -180,22 +180,22 @@ surface.CreateFont("ZB_HomicideHumongous", {
 MODE.TypeObjectives = {}
 MODE.TypeObjectives.standard = {
 	traitor = {
-		objective = "You are the better Chud. Prove it by killing everyone.",
-		name = "a Evil Chud",
+		objective = "You Hate Christmas. You believe the only way to end christmas is to kill everyone.",
+		name = "a Grinch",
 		color1 = Color(190,0,0),
 		color2 = Color(190,0,0)
 	},
 
 	gunner = {
-		objective = "You own a gun. Protect the Innocent Chuds.",
-		name = "a Gun Owning Chud",
+		objective = "You were assigned by Santa. Protect the Jolly Chuds.",
+		name = "an Elf",
 		color1 = Color(158,0,190),
 		color2 = Color(158,0,190)
 	},
 
 	innocent = {
-		objective = "You are a chud, Do whatever and survive the Evil Chud.",
-		name = "a Chud",
+		objective = "You are a chud that loves Christmas, Do whatever and survive the Grinch.",
+		name = "a Jolly Chud",
 		color1 = Color(0,120,190)
 	},
 }
