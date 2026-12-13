@@ -89,7 +89,8 @@ function WS.GetWeaponTable( ply )
     for k,wep in ipairs(WeaponsGet) do
         -- weapons from other addons can use slots past 5 (or none): keep them in 0-5 like the arc selector does
         local tTbl = FormatedTable[math.Clamp(math.floor(tonumber(wep.Slot) or 0), 0, 5)]
-        local iMinPos = math.min( (wep.SlotPos and wep.SlotPos) or 1, ((#tTbl or 0) + 1)) - 1
+        -- SlotPos 0 used to land at index -1, which nothing reads (the weapon vanished from the selector)
+        local iMinPos = math.max(math.min( tonumber(wep.SlotPos) or 1, ((#tTbl or 0) + 1)) - 1, 0)
         local iPos = tTbl[ iMinPos ] and #tTbl + 1 or iMinPos
         tTbl[ iPos ] = wep
     end
@@ -256,6 +257,7 @@ end
 
 function WS.WeaponSelectorDraw( ply )
     if not IsValid( ply ) or not ply:Alive() or GetGlobalBool("RadialInventory", false) then return end
+    scrW, scrH = ScrW(), ScrH() -- was read once at load: wrong after a resolution change
     if WS.Show < CurTime() then
         WS.SelectedSlot = WS.LastSelectedSlot
         WS.SelectedSlotPos = -1
@@ -468,27 +470,23 @@ local tAcceptKeys = {
 		[1]	=	Weapon [124][weapon_traitor_suit]
 --]]
 
+-- These used to call themselves until they found a weapon; when no slot had one at the spot they
+-- looked at, that never ended (stack overflow, selector dead). Now they try each slot once.
 local function GetUpper(Weapons)
     if #LocalPlayer():GetWeapons() < 1 then return end
-    WS.SelectedSlot = WS.SelectedSlot < 0 and #Weapons or WS.SelectedSlot - 1
-    WS.SelectedSlotPos = Weapons[WS.SelectedSlot] and #Weapons[WS.SelectedSlot] or 0
-
-    --print(WS.SelectedSlot, WS.SelectedSlotPos)
-
-    if Weapons[WS.SelectedSlot] == nil or Weapons[WS.SelectedSlot][WS.SelectedSlotPos] == nil then
-        GetUpper(Weapons)
+    for _ = 1, 8 do
+        WS.SelectedSlot = WS.SelectedSlot < 0 and #Weapons or WS.SelectedSlot - 1
+        WS.SelectedSlotPos = Weapons[WS.SelectedSlot] and #Weapons[WS.SelectedSlot] or 0
+        if Weapons[WS.SelectedSlot] ~= nil and Weapons[WS.SelectedSlot][WS.SelectedSlotPos] ~= nil then return end
     end
 end
 
 local function GetDown(Weapons)
     if #LocalPlayer():GetWeapons() < 1 then return end
-    WS.SelectedSlot = WS.SelectedSlot > #Weapons and 0 or WS.SelectedSlot + 1
-    WS.SelectedSlotPos = 0
-
-    --print(WS.SelectedSlot, WS.SelectedSlotPos)
-
-    if Weapons[WS.SelectedSlot] == nil or Weapons[WS.SelectedSlot][WS.SelectedSlotPos] == nil then
-        GetDown(Weapons)
+    for _ = 1, 8 do
+        WS.SelectedSlot = WS.SelectedSlot > #Weapons and 0 or WS.SelectedSlot + 1
+        WS.SelectedSlotPos = 0
+        if Weapons[WS.SelectedSlot] ~= nil and Weapons[WS.SelectedSlot][WS.SelectedSlotPos] ~= nil then return end
     end
 end
 

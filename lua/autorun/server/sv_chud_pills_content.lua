@@ -1,0 +1,17 @@
+-- SCP:SL pill bottle used by weapon_painkillers and the other pill items.
+-- Assets are mounted from chudmorse_content_pack.
+resource.AddFile("materials/models/weapons/sweps/scpsl/painkillers/painkillers_low_defaultmaterial_albedotransparency.vtf")
+resource.AddFile("materials/models/weapons/sweps/scpsl/painkillers/painkillers_low_defaultmaterial_normal.vtf")
+resource.AddFile("materials/models/weapons/sweps/scpsl/painkillers/painkillersmat.vmt")
+resource.AddFile("materials/models/weapons/sweps/scpsl/painkillers/painkillersmat_maskmap.vtf")
+resource.AddFile("models/weapons/sweps/scpsl/painkillers/v_painkillers.dx80.vtx")
+resource.AddFile("models/weapons/sweps/scpsl/painkillers/v_painkillers.dx90.vtx")
+resource.AddFile("models/weapons/sweps/scpsl/painkillers/v_painkillers.mdl")
+resource.AddFile("models/weapons/sweps/scpsl/painkillers/v_painkillers.vvd")
+resource.AddFile("models/weapons/sweps/scpsl/painkillers/w_painkillers.dx80.vtx")
+resource.AddFile("models/weapons/sweps/scpsl/painkillers/w_painkillers.dx90.vtx")
+resource.AddFile("models/weapons/sweps/scpsl/painkillers/w_painkillers.mdl")
+resource.AddFile("models/weapons/sweps/scpsl/painkillers/w_painkillers.phy")
+resource.AddFile("models/weapons/sweps/scpsl/painkillers/w_painkillers.vvd")
+resource.AddFile("sound/weapons/scpsl/painkillers/painkillers_equip.wav")
+resource.AddFile("sound/weapons/scpsl/painkillers/painkillers_use.wav")

@@ -1,5 +1,5 @@
 if SERVER then AddCSLuaFile() end
--- Animated pill bottle (weapon_painkillers base), judge's beta-blocker bottle skin.
+-- Animated pill bottle (weapon_painkillers base), tinted red.
 SWEP.Base = "weapon_painkillers"
 SWEP.PrintName = "Beta-Blocker"
 SWEP.Instructions = "Beta blockers can help in stressful situations, will reduce your panic and adrenaline. Very useful in combat at certain doses. RMB to give to someone else."
@@ -8,8 +8,9 @@ SWEP.Spawnable = true
 SWEP.Slot = 5
 SWEP.modeNames = {[1] = "beta-blocker"}
 
-SWEP.WMSkin = 1
-SWEP.WMSkinV = 1
+SWEP.WMSkin = 0
+SWEP.WMSkinV = 0
+SWEP.WMTint = Color(235, 110, 110) -- red bottle
 
 if SERVER then
 	function SWEP:CanFeed(ent)

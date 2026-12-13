@@ -1,5 +1,5 @@
 if SERVER then AddCSLuaFile() end
--- Uses the animated pill bottle from weapon_painkillers with the blue pills.
+-- Uses the animated pill bottle from weapon_painkillers, tinted blue.
 SWEP.Base = "weapon_painkillers"
 SWEP.PrintName = "Antidote Pills"
 SWEP.Instructions = "LMB: take pills. RMB: give to a nearby survivor. Cures infection in stages 1-3 only."
@@ -8,9 +8,9 @@ SWEP.Spawnable = true
 SWEP.Antidote = true
 SWEP.modeNames = {[1] = "antidote"}
 
-SWEP.WMSkin = 0 -- blue pills (check in-game with: chud_pillskin)
+SWEP.WMSkin = 0
 SWEP.WMSkinV = 0
-SWEP.WMFallbackColor = Color(90, 140, 255) -- only used if the model lacks the skin above
+SWEP.WMTint = Color(90, 140, 255) -- blue bottle
 
 SWEP.NPCUsable = false
 

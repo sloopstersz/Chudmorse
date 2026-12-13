@@ -1,5 +1,5 @@
 if SERVER then AddCSLuaFile() end
--- Uses the animated pill bottle from weapon_painkillers, in the beta-blocker colour.
+-- Uses the animated pill bottle from weapon_painkillers, tinted green.
 SWEP.Base = "weapon_painkillers"
 SWEP.PrintName = "Antidepressants"
 SWEP.Category = "ZCity Medicine"
@@ -7,9 +7,11 @@ SWEP.Spawnable = true
 SWEP.Instructions = "LMB: take pills. RMB: give to a nearby ragdolled player. Gradually reduces depression for 60 seconds. Three doses within two minutes cause an overdose."
 SWEP.modeNames = {[1] = "antidepressants"}
 
-SWEP.WMSkin = 1 -- beta-blocker bottle underneath, with the "Feel Better" label on top
-SWEP.WMSkinV = 1
-SWEP.WMBottleMaterial = "models/chudmorse/pills/antidepressants"
+SWEP.WMSkin = 0
+SWEP.WMSkinV = 0
+SWEP.WMTint = Color(120, 220, 130) -- green bottle
+-- The "Feel Better" label was UV-mapped to the old NMRiH bottle, so it is not used on the SCP:SL one.
+-- SWEP.WMBottleMaterial = "models/chudmorse/pills/antidepressants"
 if SERVER then resource.AddFile("materials/models/chudmorse/pills/antidepressants.vmt") end
 
 SWEP.NPCUsable = false

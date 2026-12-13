@@ -76,6 +76,10 @@ local storyWait = CreateConVar("zb_coop_story_wait", "20", FCVAR_ARCHIVE + FCVAR
 function C.StoryWait() return storyWait:GetFloat() end
 function C.StoryNeeds(total) return math.max(math.ceil(total * storyPercent:GetFloat() / 100 - 0.001), 1) end
 
+-- The wait above only starts counting once this many are there. Below it, the point just waits for the team.
+local storyTimerPercent = CreateConVar("zb_coop_story_timer_percent", "35", FCVAR_ARCHIVE + FCVAR_NOTIFY, "CO-OP: percent of the living players that must be at a story point before its timer starts", 1, 100)
+function C.StoryTimerNeeds(total) return math.max(math.ceil(total * storyTimerPercent:GetFloat() / 100 - 0.001), 1) end
+
 function C.Enough(here, total, story)
     return here > 0 and here * 100 >= total * (story and storyPercent or waitPercent):GetFloat()
 end
@@ -240,6 +244,7 @@ function C.ResetRound()
     hg.MapCompleted = false
     C.Spawned = {}
     C.Finished = {}
+    for _, ply in player.Iterator() do ply.CoopThrough = nil end
     C.SkipVotes = {}
     C.ArrivalNext = nil
     timer.Remove("Coop_Catchup")
@@ -254,7 +259,15 @@ local function TakeOut(ply)
     end
     C.Spawned[ply:SteamID()] = true
     C.Finished[ply:SteamID()] = true
+    ply.CoopThrough = true
     ply:KillSilent()
+end
+
+-- Through the exit on this map. The flag on the player keeps bots apart (they all share the SteamID "BOT");
+-- C.Finished covers a human who rejoined after going through.
+function C.IsThrough(ply)
+    if ply.CoopThrough then return true end
+    return not ply:IsBot() and C.Finished[ply:SteamID()] == true
 end
 
 -- Everyone still alive is carried along with their gear.
@@ -273,10 +286,12 @@ function C.CheckExit()
     if not hg.MapCompleted or not C.WaitForAll(1) or not C.IsActive() or zb.ROUND_STATE ~= 1 or C.Advancing then return false end
     local through, left = 0, 0
     for _, ply in player.Iterator() do
-        if C.IsFriendly(ply) then
-            left = left + 1
-        elseif C.Finished[ply:SteamID()] then
+        -- Through first: KillSilent does not always read as dead on the same tick, so the one who just
+        -- went through would otherwise still count as left behind and the count is always one short.
+        if C.IsThrough(ply) then
             through = through + 1
+        elseif C.IsFriendly(ply) then
+            left = left + 1
         end
     end
     ShowThrough(through, through + left)
@@ -285,9 +300,16 @@ function C.CheckExit()
     return true
 end
 
+-- The once-a-second check promised above: a death, a disconnect or a possession changes the numbers
+-- without anyone touching the exit.
+timer.Create("Coop_CheckExit", 1, 0, function()
+    if hg.MapCompleted and not timer.Exists("Coop_Catchup") then C.CheckExit() end
+end)
+
 -- ent = the coop_mapend brush that was touched
 function C.PlayerFinished(ply, ent)
     if not C.IsActive() or zb.ROUND_STATE ~= 1 or C.Advancing or not C.IsFriendly(ply) then return end
+    if C.IsThrough(ply) then return end -- Touch fires again before the death has registered
 
     if not C.ArrivalNext and isstring(ent.landmark) and ent.landmark ~= "" then
         for _, mark in ipairs(ents.FindByClass("info_landmark")) do
@@ -307,7 +329,7 @@ function C.PlayerFinished(ply, ent)
 
     local left = {}
     for _, other in player.Iterator() do
-        if C.IsFriendly(other) then left[#left + 1] = other:Nick() end
+        if C.IsFriendly(other) and not C.IsThrough(other) then left[#left + 1] = other:Nick() end
     end
     if #left == 0 then return end
 

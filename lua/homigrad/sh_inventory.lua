@@ -54,6 +54,11 @@ if CLIENT then
 				box = wep.WepSelectIcon2box,
 				weight = tonumber(wep.weight) or tonumber(wep.Weight) or (wep.weaponInvCategory == 1 and 8 or 3),
 			}
+			-- SWEP.LootSize = {width, height} in loot menu tiles, instead of the size from the weight
+			local ls = wep.LootSize
+			if istable(ls) and tonumber(ls[1]) and tonumber(ls[2]) then
+				info.lootSize = {math.max(math.floor(tonumber(ls[1])), 1), math.max(math.floor(tonumber(ls[2])), 1)}
+			end
 		elseif scripted_ents.GetStored(class) then
 			local ent = scripted_ents.Get(class)
 			info = {name = ent and ent.PrintName or class}
@@ -447,6 +452,9 @@ if CLIENT then
 				local sizeWeight = (tab == "Armor" and "armor") or revealWeight
 				if i == "hg_flashlight" or i == "hg_brassknuckles" then sizeWeight = 1 revealWeight = 1 end
 				local blockW, blockH = getLootSize(sizeWeight)
+				local fixedSize = tab == "Weapons" and GetItem(i)
+				fixedSize = fixedSize and fixedSize.lootSize
+				if fixedSize then blockW, blockH = math.min(fixedSize[1], cols), fixedSize[2] end
 				local layoutKey = tab .. ":" .. tostring(i)
 				local saved = lootLayout.real[layoutKey]
 				local blockX, blockY
@@ -580,7 +588,12 @@ if CLIENT then
 						end
 
 						surface.SetDrawColor(255, 255, 255)
-						surface.DrawTexturedRect(Quad and w / 5 + 5 or 0 - 5, 5, Quad and (w / 2 + 2.5) or (w + 10), Quad and h / 1.3 or h - 10)
+						if blockH >= blockW * 2 and not Quad then
+							-- tall, narrow tile (e.g. the jailbird, 1x5): the wide icon stands upright instead of squashed
+							surface.DrawTexturedRectRotated(w / 2, h * 0.4, h * 0.75, w + 10, 90)
+						else
+							surface.DrawTexturedRect(Quad and w / 5 + 5 or 0 - 5, 5, Quad and (w / 2 + 2.5) or (w + 10), Quad and h / 1.3 or h - 10)
+						end
 					end
 
 					surface.SetDrawColor(button.col1, button.col1, button.col1, button.col1)
