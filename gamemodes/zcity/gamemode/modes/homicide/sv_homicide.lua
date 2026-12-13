@@ -85,7 +85,7 @@ MODE.LootTable = {
 		{12,"weapon_bigconsumable"},
 		{8,"weapon_tourniquet"},
 		{8,"weapon_splint"},
-		{8,"weapon_bandage_sh"},
+		{8,"weapon_bandage_sh"}, {8, "weapon_scpsl_018"},
 		{7,"weapon_ducttape"},
 		{6,"weapon_painkillers"},
 		{6,"weapon_antidepressants"},
@@ -119,7 +119,7 @@ MODE.LootTable = {
 		{1,"weapon_metalbat"},
 		{4,"weapon_leadpipe"},
 		{3,"weapon_hg_extinguisher"},
-		{0.25,"weapon_chainsaw"},
+		{0.25,"weapon_chainsaw"}, {0.25, "weapon_jailbird"}, {0.25, "weapon_scpslmicrohid"},
 		{0.75,"weapon_defibrillator"},
 
 		{2,"weapon_hg_crowbar"},
@@ -152,7 +152,7 @@ MODE.LootTable = {
 		{3.5,"weapon_m1911"},
 		{3,"weapon_m9beretta"},
 		{2,"weapon_fn45"},
-		{2,"weapon_chainsaw"},
+		{2,"weapon_chainsaw"}, {2, "weapon_jailbird"}, {2, "weapon_scpslmicrohid"},
 	}},
 	{6, {
 		{9,"weapon_hk_usp"},
@@ -195,7 +195,7 @@ MODE.LootTable = {
 		{1,"weapon_musket"},
 		{1,"weapon_vpo136"},
 		{1,"weapon_sr25"},
-		{3,"weapon_chainsaw"},
+		{3,"weapon_chainsaw"}, {3, "weapon_jailbird"}, {3, "weapon_scpslmicrohid"},
 	}},
 }
 
@@ -205,7 +205,7 @@ MODE.LootTableStandard = {
 		{15,"weapon_vodka_tpik"},
 		{12,"weapon_bigconsumable"},
 		{8,"weapon_tourniquet"},
-		{8,"weapon_bandage_sh"},
+		{8,"weapon_bandage_sh"}, {8, "weapon_scpsl_018"},
 		{7,"weapon_ducttape"},
 		{6,"weapon_painkillers"},
 		{6,"weapon_antidepressants"},

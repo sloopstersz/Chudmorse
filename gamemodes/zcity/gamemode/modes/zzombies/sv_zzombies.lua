@@ -100,7 +100,7 @@ local SUPPLIES = {
     {1, "weapon_zz_antidote"}, {2, "weapon_zz_recovery_pills"},
     {1.2, "ent_armor_vest1"}, {1.2, "ent_armor_mask2"},
     {0.6, "ent_armor_helmet6"}, {1.2, "ent_armor_mask3"}, {1.2, "ent_armor_helmet2"},
-    {7, "weapon_bandage_sh"}, {3.5, "weapon_bigbandage_sh"},
+    {7, "weapon_bandage_sh"}, {7, "weapon_scpsl_018"}, {3.5, "weapon_bigbandage_sh"},
     {4, "weapon_tourniquet"}, {5, "weapon_ducttape"}, {2, "weapon_needle"},
     {1.2, "weapon_medkit_sh"}, {1.2, "weapon_morphine"},
     {1, "weapon_adrenaline"}, {1, "weapon_naloxone"},
