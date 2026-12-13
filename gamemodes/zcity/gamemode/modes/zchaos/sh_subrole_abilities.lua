@@ -247,7 +247,8 @@ end)
 --//
 
 --\\Brawler choke
-local BRAWLER_CHOKE_STAMINA_DRAIN = 7
+local BRAWLER_CHOKE_STAMINA_DRAIN = 7 -- victim's stamina
+local BRAWLER_CHOKE_O2_DRAIN = 2.5 -- victim's air per second (full is about 30)
 local BRAWLER_CHOKE_PAIN_RATE = 3
 local BRAWLER_CHOKE_ESCAPE_RATE = 40
 local BRAWLER_CHOKE_ESCAPE_DECAY = 60
@@ -293,15 +294,19 @@ function MODE.StartChokingOther(ply, other_ply)
 			rag._brawler_old_collision = rag._fiberwire_spawn_colgroup or rag:GetCollisionGroup()
 			rag:SetCollisionGroup(COLLISION_GROUP_DEBRIS)
 
-			local wep = ply:GetActiveWeapon()
-			if IsValid(wep) and wep.SetCarrying and not IsValid(wep.CarryEnt) then
-				local headPhysBone = hg.realPhysNum(rag, 10)
-				local headPhys = rag:GetPhysicsObjectNum(headPhysBone)
-				if IsValid(headPhys) then
-					wep:SetCarrying(rag, headPhysBone, headPhys:GetPos(), 28)
-					ply:SetNetVar("carrymass", 25)
-				end
-			end
+			-- Grab the victim by the head the same way Disarm does (hg.SetCarryEnt2): held in front of the
+			-- brawler, following their view, hands on the victim. Next tick, once the ragdoll has settled in.
+			timer.Simple(0, function()
+				if not IsValid(ply) or not IsValid(other_ply) or not other_ply.BeingVictimOfChoke then return end
+				local rag2 = other_ply.FakeRagdoll
+				if not IsValid(rag2) then return end
+				local bon = rag2:LookupBone("ValveBiped.Bip01_Head1")
+				local phys = bon and rag2:GetPhysicsObjectNum(rag2:TranslateBoneToPhysBone(bon))
+				if not IsValid(phys) then return end
+				local eye = ply:EyeAngles()
+				hg.SetCarryEnt2(ply, rag2, bon, phys:GetMass(), Vector(-2, 0, 0),
+					ply:GetAimVector() * 22 + eye:Up() * 2 + eye:Right() * -3 + ply:GetShootPos(), eye + Angle(-90, 90, 0))
+			end)
 		end
 
 		hg.SetFreemove(other_ply, false)
@@ -326,9 +331,9 @@ function MODE.StopChokingOther(ply)
 		victim.BeingVictimOfChoke = false
 
 		if SERVER then
-			local wep = data.Weapon
-			if IsValid(wep) and wep.SetCarrying then
-				wep:SetCarrying()
+			-- Let go of the Disarm-style grab.
+			if IsValid(ply) and hg.SetCarryEnt2 and IsValid(victim.FakeRagdoll) and ply:GetNetVar("carryent2") == victim.FakeRagdoll then
+				hg.SetCarryEnt2(ply)
 			end
 
 			local rag = victim.FakeRagdoll
@@ -372,13 +377,14 @@ function MODE.ContinueChokingOther(ply)
 			org.painadd = (org.painadd or 0) + FrameTime() * BRAWLER_CHOKE_PAIN_RATE
 		end
 
-		local porg = ply.organism
-		if istable(porg) and istable(porg.stamina) then
-			porg.stamina.subadd = (porg.stamina.subadd or 0) + FrameTime() * BRAWLER_CHOKE_STAMINA_DRAIN
-			if (porg.stamina[1] or 100) < 2 then
-				ply.HandsStun = CurTime() + 2
-				MODE.StopChokingOther(ply)
-				return
+		-- The victim is the one choking: air goes fast (out cold in about 8 s, dead a few seconds after if held on),
+		-- and struggling wears them out. The brawler isn't drained at all.
+		if org then
+			if istable(org.o2) and org.o2[1] then
+				org.o2[1] = math.max(org.o2[1] - FrameTime() * BRAWLER_CHOKE_O2_DRAIN, 0)
+			end
+			if istable(org.stamina) then
+				org.stamina.subadd = (org.stamina.subadd or 0) + FrameTime() * BRAWLER_CHOKE_STAMINA_DRAIN
 			end
 		end
 

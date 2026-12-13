@@ -1,7 +1,7 @@
 if not SERVER then return end
 local MODE = MODE
 resource.AddFile("sound/chaos/rem_chaos.mp3")
-local excluded = {weapon_ags_30_handheld = true, weapon_slugcat = true}
+local excluded = {weapon_ags_30_handheld = true, weapon_slugcat = true, weapon_chud_zeus = true}
 
 -- Spawnable SENTs also include cars, helicopters and map utilities. Only
 -- recognised pickup/item families belong in the CHAOS loot pool.
