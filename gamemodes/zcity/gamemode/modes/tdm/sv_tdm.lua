@@ -100,11 +100,11 @@ function MODE:GiveEquipment()
 
 			if ply:Team() == 1 then
 				ply:SetPlayerClass("swat")
-				zb.GiveRole(ply, "Counter Terrorist", Color(0,0,190))
+				zb.GiveRole(ply, "Jolly Counter Terrorist", Color(0,0,190))
 				ply:SetNetVar("CurPluv", "pluvberet")
 			else
 				ply:SetPlayerClass("terrorist")
-				zb.GiveRole(ply, "Terrorist", Color(190,0,0))
+				zb.GiveRole(ply, "Jolly Terrorist", Color(190,0,0))
 				ply:SetNetVar("CurPluv", "pluvboss")
 			end
 
