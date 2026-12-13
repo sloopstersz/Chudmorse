@@ -319,7 +319,7 @@ local function OpenClassMenu()
 	CloseClassMenu()
 
 	local teamColor = (selectTeam == 0) and Color(190, 0, 0) or Color(0, 190, 0)
-	local teamText = (selectTeam == 0) and "You are a Christmas Lover" or "You are a Halloween Lover"
+	local teamText = (selectTeam == 0) and "You are a Bloodz Member" or "You are a Groove Member"
 	local count = #TURFWARS_CLASSES
 
 	-- geometry
@@ -597,13 +597,13 @@ end)
 
 local teams = {
 	[0] = {
-		objective = "Halloween is over. Kill every last Halloween Lover",
-		name = "a Christmas Lover",
+		objective = "Kill all groove mazafakas",
+		name = "a Bloodz Member",
 		color1 = Color(180, 0, 0),
 	},
 	[1] = {
-		objective = "Spooky season never ends. Kill every Christmas Lover",
-		name = "a Halloween Lover",
+		objective = "Kill all bloodz mazafakas",
+		name = "a Groove Member",
 		color1 = Color(0, 180, 0),
 	},
 }

@@ -158,13 +158,13 @@ function MODE:GiveEquipment()
         end
         ply:SetTeam(side)
         ply:SetNWString("HL2TDMRole", role)
-        zb.GiveRole(ply, "Jolly " .. role, side == 1 and Color(80, 190, 230) or Color(230, 145, 60))
+        zb.GiveRole(ply, role, side == 1 and Color(80, 190, 230) or Color(230, 145, 60))
         if side == 1 and self.SelectedScenario ~= 2 then ply:SetNWString("PlayerRole", role) end
         ply:SelectWeapon("weapon_hands_sh")
         net.Start("HL2TDMIntro")
         net.WriteUInt(self.SelectedScenario, 3)
         net.WriteUInt(side, 1)
-        net.WriteString("Jolly " .. role)
+        net.WriteString(role)
         net.Send(ply)
     end
 end

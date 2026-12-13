@@ -226,7 +226,7 @@ function MODE:HUDPaint()
     local team_ = introTeam or lply:Team()
     local scenario = self.Scenarios[shownScenario] or self.Scenarios[3]
     local teamData = {
-        name = introRole or ("Jolly " .. (team_ == 1 and "Combine" or scenario.opposition)),
+        name = introRole or (team_ == 1 and "Combine" or scenario.opposition),
         color1 = team_ == 1 and Color(80, 190, 230) or Color(230, 145, 60),
         objective = team_ == 1 and ("Eliminate the " .. scenario.opposition .. " and survive.")
             or ("Defeat " .. (shownScenario == 2 and "Civil Protection" or "the Combine") .. " and survive.")
