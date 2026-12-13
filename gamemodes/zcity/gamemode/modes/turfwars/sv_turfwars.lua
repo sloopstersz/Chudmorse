@@ -68,8 +68,8 @@ local riotConsumables = {
 local riotArmorChance = 40
 
 local INTRO_ROLE_NAMES = {
-	[0] = "a Bloodz Member",
-	[1] = "a Groove Member",
+	[0] = "a Christmas Lover",
+	[1] = "a Halloween Lover",
 }
 
 -- Planned intro text: one gang planned this, the other gets surprised. Which gang is which is
@@ -468,11 +468,11 @@ local function GivePlannedLoadout()
 
 			if ply:Team() == 0 then
 				ply:SetPlayerClass("bloodz")
-				zb.GiveRole(ply, "Bloodz", Color(190,0,0))
+				zb.GiveRole(ply, "Christmas Lover", Color(190,0,0))
 				ply:SetNetVar("CurPluv", "pluvred")
 			else
 				ply:SetPlayerClass("groove")
-				zb.GiveRole(ply, "Groove", Color(0,190,0))
+				zb.GiveRole(ply, "Halloween Lover", Color(0,190,0))
 				ply:SetNetVar("CurPluv", "pluvgreen")
 			end
 
@@ -513,11 +513,11 @@ end
 local function GiveUnexpectedMember(ply, teamId, index, shotgunIndex, glockIndex)
 	if teamId == 0 then
 		ply:SetPlayerClass("bloodz")
-		zb.GiveRole(ply, "Bloodz", Color(190,0,0))
+		zb.GiveRole(ply, "Christmas Lover", Color(190,0,0))
 		ply:SetNetVar("CurPluv", "pluvred")
 	else
 		ply:SetPlayerClass("groove")
-		zb.GiveRole(ply, "Groove", Color(0,190,0))
+		zb.GiveRole(ply, "Halloween Lover", Color(0,190,0))
 		ply:SetNetVar("CurPluv", "pluvgreen")
 	end
 
