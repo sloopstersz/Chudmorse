@@ -67,7 +67,7 @@ function SWEP:PlayNativeChannel(key,id,seek)
   if not IsValid(ch)then self.NativeAudioError=tostring(err)..":"..tostring(why)return end
   if not IsValid(self)or (self.NativeAudioToken or 0)~=token then ch:Stop()return end
   self.NativeAudioChannels[key]=ch
-  if not localOwner then ch:SetPos(self:GetPos())ch:Set3DFadeDistance(100,2000)end
+  if not localOwner then ch:SetPos(self:GetPos())ch:Set3DFadeDistance(self.HIDFadeNear or 600,self.HIDFadeFar or 30000)end
   ch:SetVolume(1)if seek and seek>0 then ch:SetTime(math.min(seek,math.max(0,(SLHID.AudioDuration[tostring(id)]or 0)-.01)))end ch:Play()
  end)
  self.NativeAudioEvents=self.NativeAudioEvents or {}self.NativeAudioEvents[#self.NativeAudioEvents+1]={at=CurTime(),key=key,id=id,seek=seek or 0}
