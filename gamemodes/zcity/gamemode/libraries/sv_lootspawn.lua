@@ -469,6 +469,15 @@ hook.Add("ZB_InventoryChecked", "LootSpawn", function(ply, ent)
 	end
 	
     local hadLoot = false
+    -- Chud Shop Token + fakeouts (chances: ulx chudchance / ulx chudchance_special)
+    if ChudSkins and ChudSkins.RollCrateExtras then
+        for _, class in ipairs(ChudSkins.RollCrateExtras(ply)) do
+            ent.inventory.Weapons = ent.inventory.Weapons or {}
+            ent.inventory.Weapons[class] = true
+            if class == ChudSkins.TokenClass then hadLoot = true end
+        end
+    end
+
 	for i = 0,amount-1 do
 		local entName, AmmoCount, Tab = hg.GenerateLoot(ply,ent)
 		if entName then

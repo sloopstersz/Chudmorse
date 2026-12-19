@@ -286,6 +286,12 @@ local functions = {
         if not isstring(wep) or not ent.inventory.Weapons[wep] then return end
         if (ent:IsPlayer() and IsValid(ent:GetActiveWeapon()) and ent:GetActiveWeapon():GetClass() == wep) then return end
         if (not ent.inventory.Weapons[wep]) then return end
+        -- fakeouts are just a tease: taking one does nothing
+        if ChudSkins and ChudSkins.CrateFakeouts and ChudSkins.CrateFakeouts[wep] then
+            ent.inventory.Weapons[wep] = nil
+            ent:SetNetVar("Inventory", ent.inventory)
+            return
+        end
 
         --local weapon = weapons.Get(wep)
         --if not weapon then return end
