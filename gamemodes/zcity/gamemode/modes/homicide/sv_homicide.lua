@@ -708,13 +708,81 @@ MODE.Types.soe = {
 	PoliceSound = "snd_jack_hmcd_heli2.mp3"
 }
 
+-- Chudmorse: homicide submodes. The round system only ever rolls "standard" (homicide as a whole);
+-- every homicide round then rolls its own submode below, weighted by each type's ChanceFunction
+-- (zb_setmodechance soe / gunfreezone / standard change the weights). State of Emergency only
+-- shows up on big maps and Gun-Free Zone only on small ones, like in original Homigrad.
+-- Standard keeps the loot table it was actually using (the round key is "hmcd", so it fell back to MODE.LootTable).
+MODE.Types.standard.LootTable = MODE.LootTable
+
+-- State of Emergency: the same pool with the firearm categories pushed up.
+local function BoostFirearmCategories(lootTable, mul)
+	local boosted = {}
+	for i, category in ipairs(lootTable) do
+		local hasGun = false
+		for _, item in ipairs(category[2]) do
+			local wep = isstring(item[2]) and weapons.GetStored(item[2])
+			if wep and wep.Primary and wep.Primary.Ammo and wep.Primary.Ammo ~= "none" and wep.Primary.Ammo ~= "" then hasGun = true break end
+		end
+		boosted[i] = {category[1] * (hasGun and mul or 1), category[2]}
+	end
+	return boosted
+end
+
+MODE.Types.soe.Chance = 0.1
+MODE.Types.gunfreezone.Chance = 0.1
+MODE.Types.gunfreezone.NoGunner = true -- nobody starts armed in a gun-free zone
+MODE.Types.gunfreezone.PoliceTime = 150
+
+MODE.Types.soe.LootTable = MODE.LootTable -- boosted on the first homicide round, once weapons are registered
+
 MODE.Types = {
 	standard = MODE.Types.standard,
+	soe = MODE.Types.soe,
+	gunfreezone = MODE.Types.gunfreezone,
 }
 
 local modes = {
 	"standard",
 }
+
+-- Picks this round's submode. Admins can force one with "hmcd_next_submode <standard|soe|gunfreezone>".
+MODE.ForcedNextType = MODE.ForcedNextType or nil
+function MODE:RollType()
+	local forced = MODE.ForcedNextType
+	MODE.ForcedNextType = nil
+	if forced and self.Types[forced] then return forced end
+
+	local total, weights = 0, {}
+	for name, tbl in pairs(self.Types) do
+		local ok, chance = pcall(tbl.ChanceFunction, tbl)
+		chance = ok and tonumber(chance) or 0
+		if chance > 0 then
+			weights[#weights + 1] = {name, chance}
+			total = total + chance
+		end
+	end
+	if total <= 0 then return "standard" end
+
+	local roll = math.Rand(0, total)
+	for _, entry in ipairs(weights) do
+		roll = roll - entry[2]
+		if roll <= 0 then return entry[1] end
+	end
+	return "standard"
+end
+
+concommand.Add("hmcd_next_submode", function(ply, cmd, args)
+	if IsValid(ply) and not ply:IsSuperAdmin() then return end
+	local name = string.lower(args[1] or "")
+	local reply = function(msg) if IsValid(ply) then ply:ChatPrint(msg) else print(msg) end end
+	if not MODE.Types[name] then
+		reply("Usage: hmcd_next_submode <standard|soe|gunfreezone>")
+		return
+	end
+	MODE.ForcedNextType = name
+	reply("The next homicide round will be " .. name .. ".")
+end)
 
 util.AddNetworkString("HMCD_RoundStart")
 util.AddNetworkString("HMCD_SetNextTraitorRole")
@@ -753,11 +821,27 @@ function MODE:Intermission()
 
 	local _, CROUND = CurrentRound()
 
-	if CROUND ~= "standard" then
-		CROUND = "standard"
+	if not MODE.SOELootBuilt then
+		MODE.SOELootBuilt = true
+		self.Types.soe.LootTable = BoostFirearmCategories(MODE.LootTable, 1.6)
 	end
 
-	self.Type = CROUND
+	-- Picked from the F6 panel as "Homicide: Framed": a normal homicide round with Framed forced on.
+	if CROUND == "hmcd_framed" then MODE.FramedForced = true end
+
+	-- An admin picked a submode directly (F6 / zb_forcemode soe); otherwise roll one.
+	if CROUND ~= "standard" and self.Types[CROUND] then
+		self.Type = CROUND
+	else
+		self.Type = self:RollType()
+	end
+
+	if self.Type ~= "standard" then
+		local names = {soe = "State of Emergency", gunfreezone = "Gun-Free Zone"}
+		timer.Simple(1, function() PrintMessage(HUD_PRINTTALK, "Homicide: " .. (names[self.Type] or self.Type)) end)
+	end
+
+	if self.RollFramed then self:RollFramed() end
 	local player_count = 0
 
 	for k, ply in player.Iterator() do
@@ -1408,6 +1492,7 @@ util.AddNetworkString("hmcd_roundend")
 
 function MODE:EndRound()
     SetGlobalFloat("HMCD_PoliceArrivalTime", 0)
+	if self.ClearFramedState then self:ClearFramedState() end
 	timer.Remove("HMCDSpawnSWAT")
 	timer.Remove("SpawnAdditionalPolice")
     timer.Remove("SpawnAdditionalNationalGuard")
@@ -1695,9 +1780,11 @@ local function GetTraitorAssociatesFor(ply)
 end
 
 function MODE.SpawnPlayers(spawn_with_subroles)
-    local gunner_found = false
+    local type_info = MODE.Types[MODE.Type] or MODE.Types.standard
+    local gunner_found = type_info.NoGunner == true -- Gun-Free Zone: nobody gets the hero loadout
 
     for i, ply in RandomPairs(player.GetAll()) do
+        if gunner_found then break end
         if ply.isTraitor or ply.isGunner or ply:Team() == TEAM_SPECTATOR then continue end
         if math.random(100) > (ply.Karma or 100) then continue end
 
@@ -1714,6 +1801,9 @@ function MODE.SpawnPlayers(spawn_with_subroles)
             break
         end
     end
+
+    -- Framed modifier: some bystanders spawn as cops (sv_framed_modifier.lua).
+    if MODE.AssignFramedCops then MODE:AssignFramedCops() end
 
     local player_count = 0
     for i, ply in player.Iterator() do
@@ -1861,6 +1951,10 @@ function MODE.SpawnPlayers(spawn_with_subroles)
                 end
             end
 
+            if current_ply.isFramedCop and MODE.EquipFramedCop then
+                MODE:EquipFramedCop(current_ply)
+            end
+
             local hands = current_ply:Give("weapon_hands_sh")
             current_ply:SetActiveWeapon(hands)
             current_ply:SetNetVar("flashlight", false)
@@ -1938,7 +2032,9 @@ function MODE.SpawnPlayers(spawn_with_subroles)
                 net.Send(this_player)
                 
                 local role = MODE.Roles[MODE.Type][(this_player.isTraitor and "traitor") or (this_player.isGunner and "gunner") or "innocent"]
-                if role then
+                if this_player.isFramedCop and MODE.GiveFramedCopRole then
+                    MODE:GiveFramedCopRole(this_player)
+                elseif role then
                     zb.GiveRole(this_player, role.name, role.color)
                 end
             end)

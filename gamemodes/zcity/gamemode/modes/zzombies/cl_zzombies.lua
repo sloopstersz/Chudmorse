@@ -444,9 +444,8 @@ local function DrawExtractionTimer()
 	local label, remaining
 
 	if deadline > now then
-		label, remaining = "EXTRACTION", deadline - now
-	elseif eta > now then
-		label, remaining = "EXTRACTION ARRIVES", eta - now
+		label = GetGlobalBool("ZZ_NoExtraction", false) and "HOLD OUT" or "EXTRACTION"
+		remaining = deadline - now
 	else
 		return
 	end
@@ -506,68 +505,43 @@ local function DrawPhaseLine(text, font, x, y, style, alpha, inRound)
 	cam.PopModelMatrix()
 end
 
--- Top of screen: the phase cooldown between rounds, or the current phase name during one.
-local function DrawPhaseHUD()
-	if zb.ROUND_STATE == 3 then return end
+-- Top of screen: how long until the National Guard gets here.
+local function DrawArrivalHUD()
+	if zb.ROUND_STATE ~= 1 then return end
 	if IntroTimes() or GuardIntroTime() then return end
 
-	local sw, sh = ScrW(), ScrH()
 	local now = CurTime()
-	local phase = GetGlobalInt("ZZ_Phase", 1)
-	local phases = MODE.Phases or {}
-	local data = phases[phase]
-	local phaseLine = data and ("Phase " .. data.number .. ": " .. data.name) or nil
-	local style = PHASE_STYLES[phase] or PHASE_STYLES[1]
+	local eta = GetGlobalFloat("ZZ_ExtractETA", 0)
+	if eta <= now then return end
+
+	local sw, sh = ScrW(), ScrH()
 	local outline = Color(0, 0, 0, 200)
 	local y = sh * 0.03
-
-	local cooldownEnd = GetGlobalFloat("ZZ_CooldownEnd", 0)
-
-	if cooldownEnd > now then
-		local remaining = cooldownEnd - now
-		local secs = math.ceil(remaining)
-		local timerText = string.format("%d:%02d", math.floor(secs / 60), secs % 60)
-		local message = "Prepare for the next Phase"
-
-		surface.SetFont("ZB_HomicideMedium")
-		local timerW, textH = surface.GetTextSize(timerText)
-		local messageW = surface.GetTextSize(message)
-		local gap = ScreenScale(8)
-
-		local x = sw * 0.5 - (timerW + gap + messageW) * 0.5
-
-		-- Last 10 seconds the timer pulses red.
-		local timerColor = color_white
-		if remaining <= 10 then
-			local pulse = 0.5 + 0.5 * math.sin(now * 8)
-			timerColor = Color(255, 90 + pulse * 100, 90 + pulse * 100)
-		end
-
-		draw.SimpleTextOutlined(timerText, "ZB_HomicideMedium", x, y, timerColor, TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP, 1, outline)
-		draw.SimpleTextOutlined(message, "ZB_HomicideMedium", x + timerW + gap, y, Color(225, 225, 225), TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP, 1, outline)
-
-		-- The phase that is about to start, in that phase's color.
-		if phaseLine then
-			DrawPhaseLine(phaseLine, "ZCity_Menu_Settings_Small", sw * 0.5, y + textH + ScreenScale(2), style, 255)
-		end
-
-		return
-	end
-
-	-- Keep the phase clock visible instead of fading away with the phase title.
-	local phaseEnd = GetGlobalFloat("ZZ_PhaseEnd", 0)
-	if phaseEnd <= 0 then return end
-	local secs = math.max(0, math.ceil(phaseEnd - now))
+	local remaining = eta - now
+	local secs = math.ceil(remaining)
 	local timerText = string.format("%d:%02d", math.floor(secs / 60), secs % 60)
-	local timerColor = secs <= 10 and Color(255, 90, 90) or color_white
-	draw.SimpleTextOutlined(timerText, "ZB_HomicideMedium", sw * 0.5, y,
-		timerColor, TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP, 1, outline)
-	if phaseLine then
-		surface.SetFont("ZB_HomicideMedium")
-		local _, textH = surface.GetTextSize(timerText)
-		DrawPhaseLine(phaseLine, "ZCity_Menu_Settings_Small", sw * 0.5,
-			y + textH + ScreenScale(2), style, 255)
+
+	local timerColor = color_white
+	if remaining <= 10 then
+		local pulse = 0.5 + 0.5 * math.sin(now * 8)
+		timerColor = Color(255, 90 + pulse * 100, 90 + pulse * 100)
 	end
+
+	draw.SimpleTextOutlined(timerText, "ZB_HomicideMedium", sw * 0.5, y, timerColor, TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP, 1, outline)
+
+	surface.SetFont("ZB_HomicideMedium")
+	local _, textH = surface.GetTextSize(timerText)
+
+	-- The longer it goes the more the line shakes, like the old Phase Three text.
+	local start = GetGlobalFloat("ZZ_RoundStart", now)
+	local progress = math.Clamp((now - start) / math.max(eta - start, 1), 0, 1)
+	local style = {
+		color = Color(235, 235 - 200 * progress, 235 - 200 * progress),
+		shake = 0, rot = 0,
+		roundShake = progress > 0.66 and 0.6 or (progress > 0.33 and 0.3 or 0),
+		roundRot = progress > 0.66 and 0.4 or 0,
+	}
+	DrawPhaseLine("until the National Guard arrives", "ZCity_Menu_Settings_Small", sw * 0.5, y + textH + ScreenScale(2), style, 255, true)
 end
 
 -- The sliding-text startup screen (same style as the riot intro), 7 seconds.
@@ -585,12 +559,12 @@ local function DrawIntro()
 	-- The first infected gets their own role lines, in red. Same slide-in for everyone.
 	local roleText = introFirstInfected and "You are the first infected" or "You are a survivor..."
 	local roleColor = introFirstInfected and INFECTED_COLOR or SURVIVOR_COLOR
-	local objectiveText = introFirstInfected and "brainssss" or "Gather whatever gear you can, stick together, and survive the surge"
+	local objectiveText = introFirstInfected and "brainssss" or "Search everything for weapons, stick together, and stay alive"
 	local objectiveColor = introFirstInfected and INFECTED_COLOR or Color(255, 255, 255)
 
 	local elements = {
-		{text = "Z-Zombies", font = "ZB_HomicideHeader", color = Color(255, 255, 255), y = sh * 0.1, dir = "left", delay = 0, tilt = true},
-		{text = "Survive the 3 phases of zombie hordes until the end", font = "ZCity_Menu_Settings_Small", color = Color(225, 225, 225), y = sh * 0.2, dir = "left", delay = 0.25, tilt = false},
+		{text = "Zombie Survival", font = "ZB_HomicideHeader", color = Color(255, 255, 255), y = sh * 0.1, dir = "left", delay = 0, tilt = true},
+		{text = "Hold out until the National Guard arrives", font = "ZCity_Menu_Settings_Small", color = Color(225, 225, 225), y = sh * 0.2, dir = "left", delay = 0.25, tilt = false},
 		{text = roleText, font = "ZB_HomicideMediumLarge", color = roleColor, y = sh * 0.5, dir = "right", delay = 0.7, tilt = true},
 		{text = objectiveText, font = "ZB_HomicideMedium", color = objectiveColor, y = sh * 0.9, dir = "bottom", delay = 1.3, tilt = false}
 	}
@@ -677,7 +651,7 @@ local function DrawPopups()
 end
 
 function MODE:HUDPaint()
-	DrawPhaseHUD()
+	DrawArrivalHUD()
 	DrawExtractionTimer()
 
 	if GetGlobalBool("ZZ_GroundExtraction", false) then DrawExtractBar() end
@@ -732,39 +706,23 @@ local function GetMusicCue()
 	if state == 3 then return nil end
 
 	local now = CurTime()
-	local phase = GetGlobalInt("ZZ_Phase", 1)
-	local phaseCount = MODE.PhaseCount or 3
 
-	if phase == 1 then
-		local e = now - GetGlobalFloat("ZZ_PhaseStart", 0)
-
-		if e >= 0 and e < OPENING_END then
-			local env = math.min(1, e / 0.4, (OPENING_END - e) / OPENING_FADE)
-			return "opening", e, env, VOLUME_NORMAL
-		end
-
-		return nil
+	-- The opening plays with the startup screen.
+	local e = now - GetGlobalFloat("ZZ_PhaseStart", 0)
+	if e >= 0 and e < OPENING_END then
+		local env = math.min(1, e / 0.4, (OPENING_END - e) / OPENING_FADE)
+		return "opening", e, env, VOLUME_NORMAL
 	end
 
-	local cooldownEnd = GetGlobalFloat("ZZ_CooldownEnd", 0)
-
-	if cooldownEnd > now then
-		local cooldown = MODE.PhaseCooldown or 60
-		local e = math.Clamp(cooldown - (cooldownEnd - now), 0, cooldown)
-		local startPos = OPENING_END + (phase - 2) * cooldown
-		local env = math.min(1, e / COOLDOWN_FADE_IN, (cooldown - e) / COOLDOWN_FADE_OUT)
-
-		return "cooldown" .. phase, startPos + e, env, VOLUME_NORMAL
-	end
-
-	if phase >= phaseCount and state == 1 then
-		local e = now - GetGlobalFloat("ZZ_RoundStart", now)
-
-		if e >= 0 and e < FINAL_LENGTH then
+	-- The last minute of the song plays during the last minute before the National Guard arrives.
+	local eta = GetGlobalFloat("ZZ_ExtractETA", 0)
+	if state == 1 and eta > 0 then
+		local left = eta - now
+		if left > 0 and left <= FINAL_LENGTH then
+			local f = FINAL_LENGTH - left
 			local startPos = math.max(songLength - FINAL_LENGTH, 0)
-			local env = math.min(1, e / FINAL_FADE_IN, (FINAL_LENGTH - e) / FINAL_FADE_OUT)
-
-			return "final", startPos + e, env, VOLUME_FINAL
+			local env = math.min(1, f / FINAL_FADE_IN)
+			return "final", startPos + f, env, VOLUME_FINAL
 		end
 	end
 

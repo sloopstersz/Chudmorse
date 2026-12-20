@@ -30,6 +30,7 @@ local ZB_FORCED_MODE_POOL = {
         ["chudbeasts"] = true,
         ["turfwars"] = true,
         ["chaos"] = true,
+        ["zzombies"] = true,      -- Zombie Survival (NPC zombies, National Guard rescue)
         ["hl2tdm"] = true,
         ["superfighters"] = true, -- Superfighters 3D
         ["jailbird"] = true       -- Deathmatch: Jailbird Arena
@@ -40,9 +41,19 @@ local ZB_NO_BACK_TO_BACK_MODES = {
         ["tdm"] = true,
         ["riot"] = true,
         ["juggernaut"] = true,
-        ["president"] = true
+        ["president"] = true,
+        ["chaos"] = true,
+        ["zzombies"] = true
 }
 local ZB_HAS_CHANGELEVEL
+
+-- Homicide variants that can be picked on their own from the F6 admin panel / queue / force mode.
+-- They run as homicide; homicide reads the key in its Intermission.
+zb.HomicideVariants = {
+        soe = "Homicide: State of Emergency",
+        gunfreezone = "Homicide: Gun-Free Zone",
+        hmcd_framed = "Homicide: Framed",
+}
 
 local function ZB_NormalizeModeKey(mode)
         if mode == "chaos_standard" or mode == "chaos/chaos_standard" then return "chaos" end
@@ -57,6 +68,8 @@ end
 
 local function ZB_IsForcedModeAllowed(mode)
         mode = ZB_NormalizeModeKey(mode)
+        -- Homicide submodes (soe, gunfreezone) count as homicide.
+        if isstring(mode) and !ZB_FORCED_MODE_POOL[mode] and zb.HomicideVariants[mode] then mode = "hmcd" end
         if !isstring(mode) or !ZB_FORCED_MODE_POOL[mode] then return false end
 
         local tbl = zb.modes[mode]
@@ -127,6 +140,7 @@ function zb:GetMode(round)
 	round = ZB_NormalizeModeKey(round)
 
 	if zb.modes[round] then return round end
+	if zb.HomicideVariants[round] and zb.modes["hmcd"] then return "hmcd" end
 
 	for name, mode in pairs(zb.modes) do
 		if mode.Types and mode.Types[round] then
@@ -632,6 +646,16 @@ function zb.GetModesInfo()
 				forBigMaps = mode.ForBigMaps or false,
 				canlaunch = (mode:CanLaunch() and 1 or 0)
 			})
+			-- The submodes and the Framed modifier get their own rows so admins can find them.
+			for key, label in SortedPairs(zb.HomicideVariants) do
+				table.insert(modesInfo, {
+					key = key,
+					name = label,
+					description = mode.Description or "",
+					forBigMaps = key == "soe",
+					canlaunch = (mode:CanLaunch() and 1 or 0)
+				})
+			end
 		elseif mode.Types and mode.SubModes ~= false then
 			for name2, mode2 in pairs(mode.Types) do
 				table.insert(modesInfo, {
@@ -1001,9 +1025,9 @@ if SERVER then
 			return
 		end
 
-		if not isstring(modeKey) or not zb.modes[modeKey] then ply:ChatPrint("Invalid game mode") return end
+		if not isstring(modeKey) or not zb:GetMode(modeKey) then ply:ChatPrint("Invalid game mode") return end
 
-		if !(ply:IsSuperAdmin() or ply:IsAdmin()) and not zb.modes[modeKey]:CanLaunch() then
+		if !(ply:IsSuperAdmin() or ply:IsAdmin()) and not zb.modes[zb:GetMode(modeKey)]:CanLaunch() then
 			ply:ChatPrint("This mode can't launch (No points or Is blocked): " .. modeKey)
 			return
 		end
@@ -1052,7 +1076,7 @@ if SERVER then
 		for _, modeKey in ipairs(modeQueue) do
 			modeKey = ZB_NormalizeModeKey(modeKey)
 			if #cleanQueue >= 12 then break end
-			if isstring(modeKey) and zb.modes[modeKey] then cleanQueue[#cleanQueue + 1] = modeKey end
+			if isstring(modeKey) and zb:GetMode(modeKey) then cleanQueue[#cleanQueue + 1] = modeKey end
 		end
 		modeQueue = cleanQueue
 		zb.QueuedModes = modeQueue

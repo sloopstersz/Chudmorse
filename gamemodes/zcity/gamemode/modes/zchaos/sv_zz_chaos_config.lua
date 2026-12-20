@@ -2,7 +2,7 @@ if not SERVER then return end
 local MODE = MODE
 MODE.name = "chaos"
 MODE.PrintName = "CHAOS"
-MODE.Chance = 0
+MODE.Chance = 0.05
 MODE.SubModes = false
 MODE.LootSpawn = true
 MODE.LootOnTime = false
@@ -10,7 +10,13 @@ MODE.LootAmountMul = 1
 MODE.LootLooseSkip = 0
 MODE.EmptyBoxChance = 0
 function MODE:SetupChances()
-    zb.ModesChances.chaos = zb.ModesChances.chaos or 0
+    -- CHAOS used to be saved with a chance of 0 (out of the rotation). Put it in the round pool
+    -- once; after that zb_setmodechance chaos <n> is respected, 0 included.
+    if not zb.ModesChances.chaos_in_pool then
+        zb.ModesChances.chaos_in_pool = 1
+        if (tonumber(zb.ModesChances.chaos) or 0) <= 0 then zb.ModesChances.chaos = MODE.Chance end
+    end
+    zb.ModesChances.chaos = zb.ModesChances.chaos or MODE.Chance
 end
 local intermission = MODE.Intermission
 function MODE:Intermission()

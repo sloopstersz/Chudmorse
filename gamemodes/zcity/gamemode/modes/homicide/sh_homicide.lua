@@ -338,6 +338,8 @@ Despite being zombie, still bears appearance of a normal human.]],
 --\\Professions
 MODE.ProfessionsRoundTypes = {
 	["standard"] = true,
+	["soe"] = true,
+	["gunfreezone"] = true,
 }
 
 MODE.Professions = {
@@ -417,6 +419,9 @@ MODE.RoleChooseRoundTypes = {
 		},
 	},
 }
+-- Chudmorse: the homicide submodes use the same custom traitor loadouts and professions as standard.
+MODE.RoleChooseRoundTypes.soe = MODE.RoleChooseRoundTypes.standard
+MODE.RoleChooseRoundTypes.gunfreezone = MODE.RoleChooseRoundTypes.standard
 --//
 
 MODE.Roles = {}
@@ -429,6 +434,44 @@ MODE.Roles.standard = {
 
 	gunner = {
 		objective = "You're the hero. Use your loadout to stop the murderer.",
+		name = "Gun owning chud",
+		color = Color(158,0,190)
+	},
+
+	innocent = {
+		name = "Chud",
+		color = Color(0,120,190)
+	},
+}
+
+MODE.Roles.soe = {
+	traitor = {
+		objective = "The city is under a state of emergency. Kill everyone before the National Guard arrives.",
+		name = "Evil chud",
+		color = Color(190,0,0)
+	},
+
+	gunner = {
+		objective = "You're the hero. Use your loadout to stop the traitor.",
+		name = "Gun owning chud",
+		color = Color(158,0,190)
+	},
+
+	innocent = {
+		name = "Chud",
+		color = Color(0,120,190)
+	},
+}
+
+MODE.Roles.gunfreezone = {
+	traitor = {
+		objective = "Nobody here is carrying. Kill everyone before the police arrive.",
+		name = "Evil chud",
+		color = Color(190,0,0)
+	},
+
+	gunner = {
+		objective = "You're the hero. Stop the murderer.",
 		name = "Gun owning chud",
 		color = Color(158,0,190)
 	},

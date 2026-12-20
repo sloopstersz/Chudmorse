@@ -283,6 +283,137 @@ local coopsettings = ulx.command("CO-OP", "ulx coopsettings", ulx.coopsettings, 
 coopsettings:defaultAccess(ULib.ACCESS_ALL)
 coopsettings:help("Lists all CO-OP settings and their commands in your console.")
 
+-- Zombie Survival (modes/zzombies/sv_zzombies.lua)
+local function ZZAdmin(calling_ply, name, ...)
+    local mode = zb and zb.modes and zb.modes["zzombies"]
+    local fn = mode and mode.Admin and mode.Admin[name]
+    if not fn then ULib.tsayError(calling_ply, "Zombie Survival is not loaded.", true) return end
+    local ok, result = fn(calling_ply, ...)
+    if not ok then ULib.tsayError(calling_ply, result or "That didn't work.", true) return end
+    return true, result
+end
+
+function ulx.zzarrival(calling_ply)
+    if ZZAdmin(calling_ply, "Arrival") then
+        ulx.fancyLogAdmin(calling_ply, "#A called in the National Guard early")
+    end
+end
+local zzarrival = ulx.command("Zombie Survival", "ulx zzarrival", ulx.zzarrival, "!zzarrival")
+zzarrival:defaultAccess(ULib.ACCESS_ADMIN)
+zzarrival:help("Brings the National Guard in now (Zombie Survival).")
+
+function ulx.zztestguard(calling_ply)
+    if ZZAdmin(calling_ply, "TestGuard") then
+        ulx.fancyLogAdmin(calling_ply, "#A started a National Guard arrival test")
+    end
+end
+local zztestguard = ulx.command("Zombie Survival", "ulx zztestguard", ulx.zztestguard, "!zztestguard")
+zztestguard:defaultAccess(ULib.ACCESS_ADMIN)
+zztestguard:help("Runs the whole National Guard arrival right now, with you as one of the guard (Zombie Survival).")
+
+function ulx.zzspawn(calling_ply, count)
+    local ok, spawned = ZZAdmin(calling_ply, "Spawn", count)
+    if ok then
+        ulx.fancyLogAdmin(calling_ply, "#A spawned #i zombie(s)", spawned or count)
+    end
+end
+local zzspawn = ulx.command("Zombie Survival", "ulx zzspawn", ulx.zzspawn, "!zzspawn")
+zzspawn:addParam{type = ULib.cmds.NumArg, min = 1, max = 30, default = 1, hint = "zombies", ULib.cmds.optional, ULib.cmds.round}
+zzspawn:defaultAccess(ULib.ACCESS_ADMIN)
+zzspawn:help("Spawns zombies out of sight around the players (Zombie Survival).")
+
+function ulx.zzmaxzombies(calling_ply, amount)
+    if ZZAdmin(calling_ply, "SetMax", amount) then
+        Keep("zzombies_max_zombies")
+        ulx.fancyLogAdmin(calling_ply, "#A set the most zombies alive at once to #i", amount)
+    end
+end
+local zzmaxzombies = ulx.command("Zombie Survival", "ulx zzmaxzombies", ulx.zzmaxzombies, "!zzmaxzombies")
+zzmaxzombies:addParam{type = ULib.cmds.NumArg, min = 4, max = 120, default = 36, hint = "zombies", ULib.cmds.optional, ULib.cmds.round}
+zzmaxzombies:defaultAccess(ULib.ACCESS_ADMIN)
+zzmaxzombies:help("Most NPC zombies alive at once in Zombie Survival. Default 36.")
+
+-- Zombie Survival extraction points, placed where you stand (libraries/mappoints/sv_points.lua).
+-- The Map Points toolgun (!pointtool) does the same by aiming.
+local EXTRACTION_GROUPS = {
+    heli = {"zzombiesextraction", "helicopter extraction"},
+    ground = {"zzombiesgroundextraction", "ground extraction"},
+}
+
+local function SyncPoints(group)
+    for _, admin in player.Iterator() do
+        if admin:IsAdmin() and zb.SendSpecificPointsToPly then zb.SendSpecificPointsToPly(admin, group) end
+    end
+end
+
+local function PlaceExtraction(calling_ply, kind)
+    if not IsValid(calling_ply) then ULib.tsayError(calling_ply, "Run this in game, where the point should go.", true) return end
+    local info = EXTRACTION_GROUPS[kind]
+    if not zb.Points or not zb.Points[info[1]] then ULib.tsayError(calling_ply, "Zombie Survival is not loaded.", true) return end
+    local ang = calling_ply:EyeAngles()
+    ang.x, ang.z = 0, 0
+    zb.CreateMapPoint(info[1], {pos = calling_ply:GetPos(), ang = ang})
+    SyncPoints(info[1])
+    ulx.fancyLogAdmin(calling_ply, "#A placed a #s point (#i on this map)", info[2], #(zb.GetMapPoints(info[1]) or {}))
+end
+
+function ulx.zzextraction(calling_ply) PlaceExtraction(calling_ply, "heli") end
+local zzextraction = ulx.command("Zombie Survival", "ulx zzextraction", ulx.zzextraction, "!zzextraction")
+zzextraction:defaultAccess(ULib.ACCESS_ADMIN)
+zzextraction:help("Places a helicopter extraction point where you stand. Pick an open spot outdoors.")
+
+function ulx.zzgroundextraction(calling_ply) PlaceExtraction(calling_ply, "ground") end
+local zzgroundextraction = ulx.command("Zombie Survival", "ulx zzgroundextraction", ulx.zzgroundextraction, "!zzgroundextraction")
+zzgroundextraction:defaultAccess(ULib.ACCESS_ADMIN)
+zzgroundextraction:help("Places a ground extraction zone where you stand (stand in it 10 seconds to get out). If a map has any, they are used instead of the helicopter.")
+
+function ulx.zzremoveextraction(calling_ply)
+    if not IsValid(calling_ply) then return end
+    local pos = calling_ply:GetPos()
+    local bestGroup, bestIndex, bestDist = nil, nil, 256 * 256
+    for _, info in pairs(EXTRACTION_GROUPS) do
+        for i, point in ipairs(zb.GetMapPoints(info[1]) or {}) do
+            local p = istable(point) and point.pos or point
+            if isvector(p) and p:DistToSqr(pos) <= bestDist then
+                bestGroup, bestIndex, bestDist = info, i, p:DistToSqr(pos)
+            end
+        end
+    end
+    if not bestGroup then ULib.tsayError(calling_ply, "No extraction point within 256 units of you.", true) return end
+    zb.RemoveMapPoint(bestGroup[1], bestIndex, true)
+    SyncPoints(bestGroup[1])
+    ulx.fancyLogAdmin(calling_ply, "#A removed a #s point", bestGroup[2])
+end
+local zzremoveextraction = ulx.command("Zombie Survival", "ulx zzremoveextraction", ulx.zzremoveextraction, "!zzremoveextraction")
+zzremoveextraction:defaultAccess(ULib.ACCESS_ADMIN)
+zzremoveextraction:help("Removes the extraction point (helicopter or ground) nearest to you.")
+
+function ulx.zzclearextraction(calling_ply, kind)
+    local list = kind == "all" and {"heli", "ground"} or {kind}
+    for _, k in ipairs(list) do
+        local info = EXTRACTION_GROUPS[k]
+        zb.RemoveMapPoint(info[1], nil, true, true)
+        SyncPoints(info[1])
+    end
+    ulx.fancyLogAdmin(calling_ply, "#A cleared the #s extraction points on this map", kind)
+end
+local zzclearextraction = ulx.command("Zombie Survival", "ulx zzclearextraction", ulx.zzclearextraction, "!zzclearextraction")
+zzclearextraction:addParam{type = ULib.cmds.StringArg, completes = {"heli", "ground", "all"}, hint = "heli/ground/all", ULib.cmds.restrictToCompletes}
+zzclearextraction:defaultAccess(ULib.ACCESS_ADMIN)
+zzclearextraction:help("Removes every helicopter, ground, or all extraction points on this map.")
+
+function ulx.zzextractions(calling_ply)
+    local heli = #(zb.GetMapPoints("zzombiesextraction") or {})
+    local ground = #(zb.GetMapPoints("zzombiesgroundextraction") or {})
+    local text = "Extraction on this map: " .. heli .. " helicopter, " .. ground .. " ground."
+        .. (ground > 0 and " Ground zones are used." or (heli > 0 and " The helicopter is used." or " None: survivors are rescued where they stand."))
+    if IsValid(calling_ply) then ULib.tsay(calling_ply, text, true) else print(text) end
+    if IsValid(calling_ply) and zb.SendPointsToPly then zb.SendPointsToPly(calling_ply) end
+end
+local zzextractions = ulx.command("Zombie Survival", "ulx zzextractions", ulx.zzextractions, "!zzextractions")
+zzextractions:defaultAccess(ULib.ACCESS_ADMIN)
+zzextractions:help("Shows how many extraction points this map has and which kind will be used.")
+
 -- These belong to the "user" group. ULib only hands a command out the first time it sees it, and the rank copy from
 -- the other server can take it away again, so make sure.
 if SERVER then
@@ -302,4 +433,4 @@ if SERVER then
 end
 
 if SERVER then ulx.convar("votemodeSuccessratio", "0.5", _, ULib.ACCESS_ADMIN) end
-if SERVER then ulx.convar("votemodeMinvotes", "3", _, ULib.ACCESS_ADMIN) end
+if SERVER then ulx.convar("votemodeMinvotes", "3", _, ULib.ACCESS_ADMIN) end

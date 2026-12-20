@@ -257,7 +257,9 @@ function hg.GenerateLoot(ply,ent,func)
 	local tab = curRound.GetLootTable and curRound:GetLootTable()
 	
 	if not tab then
+		-- The round key is usually the mode ("hmcd"), so fall back to the submode the mode rolled itself.
 		local cur = curRound.Type and curRound.Types[rtype] or curRound
+		if curRound.name == "hmcd" and curRound.Types and curRound.Types[curRound.Type] then cur = curRound.Types[curRound.Type] end
 		local chances = cur.LootTable or curRound.LootTable or zb.modes["hmcd"].LootTable
 		local _, tabs = hg.WeightedRandomSelect(chances, mul)
 

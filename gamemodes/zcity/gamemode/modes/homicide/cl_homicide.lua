@@ -9,6 +9,8 @@ end
 
 MODE.TypeSounds = {
 	["standard"] = {"snd_jack_hmcd_psycho.mp3","snd_jack_hmcd_shining.mp3"},
+	["soe"] = {"snd_jack_hmcd_psycho.mp3","snd_jack_hmcd_shining.mp3"},
+	["gunfreezone"] = {"snd_jack_hmcd_psycho.mp3","snd_jack_hmcd_shining.mp3"},
 }
 local fade = 0
 local HMCD_ScreenDuration = 10
@@ -112,6 +114,8 @@ end)
 
 MODE.TypeNames = {
 	["standard"] = "Homicide",
+	["soe"] = "State of Emergency",
+	["gunfreezone"] = "Gun-Free Zone",
 }
 
 --local hg_coolvetica = ConVarExists("hg_coolvetica") and GetConVar("hg_coolvetica") or CreateClientConVar("hg_coolvetica", "0", true, false, "changes every text to coolvetica because its good", 0, 1)
@@ -198,6 +202,57 @@ MODE.TypeObjectives.standard = {
 		name = "a Chud",
 		color1 = Color(0,120,190)
 	},
+}
+
+MODE.TypeObjectives.soe = {
+	traitor = {
+		objective = "A state of emergency was declared. Kill everyone before the National Guard gets here.",
+		name = "a Evil Chud",
+		color1 = Color(190,0,0),
+		color2 = Color(190,0,0)
+	},
+
+	gunner = {
+		objective = "You own a gun. Protect the Innocent Chuds until the National Guard arrives.",
+		name = "a Gun Owning Chud",
+		color1 = Color(158,0,190),
+		color2 = Color(158,0,190)
+	},
+
+	innocent = {
+		objective = "The city is in lockdown. Arm yourself and survive the Evil Chud.",
+		name = "a Chud",
+		color1 = Color(0,120,190)
+	},
+}
+
+MODE.TypeObjectives.gunfreezone = {
+	traitor = {
+		objective = "Nobody here is carrying. Kill everyone before the police arrive.",
+		name = "a Evil Chud",
+		color1 = Color(190,0,0),
+		color2 = Color(190,0,0)
+	},
+
+	gunner = {
+		objective = "You are a Chud. Survive the Evil Chud.",
+		name = "a Chud",
+		color1 = Color(0,120,190),
+		color2 = Color(0,120,190)
+	},
+
+	innocent = {
+		objective = "This is a gun-free zone. Grab whatever you can and survive the Evil Chud.",
+		name = "a Chud",
+		color1 = Color(0,120,190)
+	},
+}
+
+-- Framed modifier: the bystanders who spawned as cops.
+MODE.FramedCopObjective = {
+	objective = "You're a cop hidden in the crowd. Find the Evil Chud, and don't shoot the innocent ones.",
+	name = "a Cop Chud",
+	color1 = Color(50,120,255)
 }
 
 function MODE:RenderScreenspaceEffects()
@@ -453,6 +508,11 @@ function MODE:HUDPaint()
 	local color_role_innocent = MODE.TypeObjectives[MODE.Type].innocent.color1
 
 	local Rolename = ( lply.isTraitor and MODE.TypeObjectives[MODE.Type].traitor.name ) or ( lply.isGunner and MODE.TypeObjectives[MODE.Type].gunner.name ) or MODE.TypeObjectives[MODE.Type].innocent.name
+	local framedCop = not lply.isTraitor and lply:GetNWBool("HMCD_FramedCop", false)
+	if framedCop then
+		ColorRole = MODE.FramedCopObjective.color1
+		Rolename = MODE.FramedCopObjective.name
+	end
 
 	local elements = {}
 
@@ -468,6 +528,18 @@ function MODE:HUDPaint()
 	end
 
 	add("Homicide", "ZB_HomicideHeader", Color(255, 255, 255), sw * 0.5, sh * 0.1, "left", 0, 0.9)
+
+	-- Submode and modifier lines under the title.
+	local sub_y = sh * 0.1 + ScreenScale(32)
+	if MODE.Type ~= "standard" and MODE.TypeNames[MODE.Type] then
+		add(MODE.TypeNames[MODE.Type], "ZB_HomicideMediumLarge", Color(235, 235, 235), sw * 0.5, sub_y, "left", 0.2, 0.95)
+		sub_y = sub_y + ScreenScale(24)
+	end
+	if GetGlobalBool("HMCD_Framed", false) then
+		add("FRAMED", "ZB_HomicideMediumLarge", Color(50, 120, 255), sw * 0.5, sub_y, "left", 0.35, 0.95)
+		sub_y = sub_y + ScreenScale(20)
+		add("Some of the bystanders are cops.", "ZB_HomicideMedium", Color(200, 215, 255), sw * 0.5, sub_y, "left", 0.5, 0.95)
+	end
 	add("You are " .. Rolename, "ZB_HomicideMediumLarge", ColorRole, sw * 0.5, sh * 0.5, "right", 0.7, 1.1)
 
 	local cur_y = sh * 0.5
@@ -527,6 +599,7 @@ function MODE:HUDPaint()
 	end
 
 	local Objective = ( lply.isTraitor and MODE.TypeObjectives[MODE.Type].traitor.objective ) or ( lply.isGunner and MODE.TypeObjectives[MODE.Type].gunner.objective ) or MODE.TypeObjectives[MODE.Type].innocent.objective
+	if framedCop then Objective = MODE.FramedCopObjective.objective end
 
 	if(lply.SubRole and lply.SubRole != "")then
 		if(MODE.SubRoles[lply.SubRole] and MODE.SubRoles[lply.SubRole].Objective)then
