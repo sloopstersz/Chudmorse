@@ -149,15 +149,9 @@ if SERVER then
 	util.AddNetworkString( "wa_scent" )
 
 	-- Spray clouds hurt nobody. Getting sprayed leaves a scent (little clouds around you)
-<<<<<<< HEAD
-	-- for SCENT_TIME seconds; the sixth spray makes you puke every PUKE_EVERY seconds
-	-- until the scent wears off.
-	local SCENT_TIME, PUKE_HITS, PUKE_EVERY = 30, 6, 10
-=======
 	-- for SCENT_TIME seconds; the tenth spray makes you puke every PUKE_EVERY seconds
 	-- until the scent wears off.
 	local SCENT_TIME, PUKE_HITS, PUKE_EVERY = 30, 10, 15
->>>>>>> main
 	local clouds, scented = {}, {}
 	local nextSpray = 0
 
