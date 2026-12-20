@@ -273,45 +273,7 @@ function zb.tdm_checkpoints()
 
     --||
 
-    local foundA
-    local foundB
-    for i, ent in ipairs(ents.FindByClass("func_bomb_target")) do
-        local vecs = {}
-        local min, max = ent:WorldSpaceAABB()
-
-        vecs[1] = min
-        vecs[2] = max
-
-        if not foundB then
-            local points = zb.TranslateVectorsToPoints(vecs)
-            zb.SaveMapPoints( "BOMB_ZONE_B", points )
-            foundB = true
-            continue
-        end
-
-        if not foundA then
-            local points = zb.TranslateVectorsToPoints(vecs)
-            zb.SaveMapPoints( "BOMB_ZONE_A", points )
-            foundA = true
-            continue
-        end
-    end
-
-    local points = {}
-    for i, ent in pairs(ents.FindByClass("func_hostage_rescue")) do
-        local vecs = {}
-
-        local min, max = ent:WorldSpaceAABB()
-
-        table.insert(points, min)
-        table.insert(points, max)
-    end
-
-    points = zb.TranslateVectorsToPoints(points)
-
-    if #zb.GetMapPoints( "HOSTAGE_DELIVERY_ZONE" ) == 0 then
-        zb.SaveMapPoints( "HOSTAGE_DELIVERY_ZONE", points )
-    end
+    -- (Counter-Strike's bomb site and hostage zone points were removed along with the mode)
 end
 
 --[[for i,ent in pairs(ents.FindInSphere(Entity(1):GetPos(),60)) do

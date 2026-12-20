@@ -625,7 +625,7 @@ if CLIENT then
 
         -- Modes regular admins can queue/force (superadmins see everything the server sends)
         local allowedModes = {
-            ["tdm"] = true, ["cstrike"] = true, ["hmcd"] = true,
+            ["tdm"] = true, ["hmcd"] = true,
             ["hl2dm"] = true, ["riot"] = true, ["gwars"] = true,
             ["criresp"] = true, ["event"] = true, ["bartvshomer"] = true,
             ["chudbeasts"] = true, ["turfwars"] = true, ["chaos"] = true,

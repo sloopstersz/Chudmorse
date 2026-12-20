@@ -173,7 +173,7 @@ function MODE:PlayerDeath(ply)
 end
 util.AddNetworkString( "tdm_open_buymenu" )
 -- modes that use the TDM buy menu (Counter-Strike is built on TDM)
-local BUY_MODES = {tdm = true, cstrike = true}
+local BUY_MODES = {tdm = true}
 
 function MODE:ShowSpare1(ply ) -- OpenMenu
 	if not BUY_MODES[CurrentRound().name] then return end

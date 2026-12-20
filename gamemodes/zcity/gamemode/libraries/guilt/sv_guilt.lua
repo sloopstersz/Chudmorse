@@ -253,7 +253,7 @@ hook.Add("HomigradDamage", "GuiltReg", function(ply, dmgInfo, hitgroup, ent, har
     if Attacker.isTraitor and !Victim.isTraitor and (rnd.name == "hmcd" or rnd.name == "framed") then return end
     
     if (rnd.name != "hmcd" and rnd.name != "framed") and (Attacker.Team and Victim.Team and attackerTeam ~= Victim:Team()) then return end
-    if zb.ROUND_STATE != 1 and (rnd.name != "cstrike" or !zb.RoundsLeft) then return end
+    if zb.ROUND_STATE != 1 then return end
     if Victim.Guilt and Victim.Guilt > 1 and !zb.IsForce(Attacker) then return end
     if Attacker:IsBerserk() then return end
 
@@ -520,7 +520,7 @@ hook.Add("ZC_SomeoneGetFallBy","IdiotsMustBeKilled",function(Attacker,Victim)
     if Victim.isTraitor and !Attacker.isTraitor and (rnd.name == "hmcd" or rnd.name == "framed") and !zb.IsForce(Attacker) then return end
     if Attacker.isTraitor and !Victim.isTraitor and (rnd.name == "hmcd" or rnd.name == "framed") then return end
     if (rnd.name != "hmcd" and rnd.name != "framed") and (Attacker.Team and Victim.Team and Attacker:Team() ~= Victim:Team()) then return end
-    if zb.ROUND_STATE != 1 and (rnd.name != "cstrike" or !zb.RoundsLeft) then return end
+    if zb.ROUND_STATE != 1 then return end
     if Victim.Guilt and Victim.Guilt > 1 then return end
 
     Attacker.Guilt = Attacker.Guilt or 0
