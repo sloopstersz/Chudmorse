@@ -118,6 +118,62 @@ function ChudSkins.SetChance(class, value, special)
     SaveChances()
 end
 
+------------------------------------------------------------------------
+-- Fakeout pranks: some fakeouts drop something on the player who takes them.
+------------------------------------------------------------------------
+local FAKEOUT_CLEANUP = 30 -- seconds before the dropped thing is removed
+
+local function FirstValidModel(list)
+    for _, mdl in ipairs(list) do
+        if util.IsValidModel(mdl) then return mdl end
+    end
+end
+
+-- Spawns class/model above the player's head so it falls on them.
+local function DropOnPlayer(ply, class, models, height)
+    local mdl = FirstValidModel(models)
+    if not mdl then return end
+    local ent = ents.Create(class)
+    if not IsValid(ent) then return end
+    ent:SetModel(mdl)
+
+    local pos = ply:GetPos() + Vector(0, 0, height)
+    local tr = util.TraceLine({start = ply:EyePos(), endpos = pos, filter = ply, mask = MASK_SOLID_BRUSHONLY})
+    if tr.Hit then pos = tr.HitPos - Vector(0, 0, 8) end -- low ceiling: as high as it fits
+
+    ent:SetPos(pos)
+    ent:SetAngles(Angle(0, ply:EyeAngles().y, 0))
+    ent:Spawn()
+    ent:Activate()
+    for i = 0, ent:GetPhysicsObjectCount() - 1 do
+        local phys = ent:GetPhysicsObjectNum(i)
+        if IsValid(phys) then phys:Wake() phys:SetVelocity(Vector(0, 0, -200)) end
+    end
+    SafeRemoveEntityDelayed(ent, FAKEOUT_CLEANUP)
+    return ent
+end
+
+local fakeoutPranks = {
+    chud_fakeout_car = function(ply)
+        DropOnPlayer(ply, "prop_physics", {
+            "models/props_vehicles/car002b_physics.mdl",
+            "models/props_vehicles/car002b.mdl",
+        }, 140)
+    end,
+    chud_fakeout_skelle = function(ply)
+        DropOnPlayer(ply, "prop_ragdoll", {
+            "models/player/skeleton.mdl",
+        }, 110)
+    end,
+}
+
+-- Called when a player takes a fakeout out of any container.
+function ChudSkins.OnFakeoutTaken(ply, class)
+    if not IsValid(ply) or not ply:IsPlayer() or not ply:Alive() then return end
+    local prank = fakeoutPranks[class]
+    if prank then prank(ply) end
+end
+
 -- What extra things a container gets for this player: fakeouts + maybe the real token.
 function ChudSkins.RollCrateExtras(ply)
     local found = {}

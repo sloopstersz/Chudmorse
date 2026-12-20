@@ -290,6 +290,7 @@ local functions = {
         if ChudSkins and ChudSkins.CrateFakeouts and ChudSkins.CrateFakeouts[wep] then
             ent.inventory.Weapons[wep] = nil
             ent:SetNetVar("Inventory", ent.inventory)
+            if ChudSkins.OnFakeoutTaken then ChudSkins.OnFakeoutTaken(ply, wep) end
             return
         end
 

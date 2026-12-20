@@ -78,6 +78,7 @@ function ENT:TakeItem( ply, itemID ) --| Хватай бесплатно
         -- fakeouts are just a tease: taking one does nothing
         if ChudSkins and ChudSkins.CrateFakeouts and ChudSkins.CrateFakeouts[item.class] then
             self.Loot[itemID] = nil
+            if ChudSkins.OnFakeoutTaken then ChudSkins.OnFakeoutTaken(ply, item.class) end
             return
         end
 
