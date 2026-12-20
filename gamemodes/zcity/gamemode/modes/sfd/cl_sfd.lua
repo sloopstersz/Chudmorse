@@ -194,8 +194,9 @@ net.Receive("supfight_end",function()
 		
 		MODE.SoundStation = nil
 	end
-	
-    CreateEndMenu()
+
+	-- Chudmorse shows its own round summary; the old "X won!" scoreboard isn't used
+	--CreateEndMenu()
 end)
 
 local colGray = Color(85,85,85,255)

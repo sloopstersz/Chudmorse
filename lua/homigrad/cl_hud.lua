@@ -508,6 +508,10 @@ local function CreateRadialMenu(options_arg, bAutoClose)
 		end
 
 		if useOldRadial or hasMultiButtons then
+			-- "Old Radial Menu" means the original Z-City wheel this used to be before the modern ring:
+			-- black slices with plain white text. The grey icon style that used to be drawn here instead
+			-- wasn't the old menu.
+			local useOldRadial = false
 			vecXY.x = x
 			vecXY.y = y
 			local deg = (vecXY:GetNormalized() - vecDown):Angle()

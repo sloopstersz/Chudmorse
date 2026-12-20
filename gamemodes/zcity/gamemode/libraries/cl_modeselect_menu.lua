@@ -631,6 +631,7 @@ if CLIENT then
             ["chudbeasts"] = true, ["turfwars"] = true, ["chaos"] = true,
             ["hl2tdm"] = true, ["zzombies"] = true, ["president"] = true,
             ["vip"] = true, ["juggernaut"] = true, ["framed"] = true,
+            ["superfighters"] = true, ["jailbird"] = true,
         }
 
         function frame:RebuildModes()

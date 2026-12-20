@@ -72,7 +72,7 @@ function ChudCoinRewards.Finish()
                 credit(ply, reward)
             end
         end
-    elseif round.name == "superfighters" or round.name == "dm" then
+    elseif round.name == "superfighters" or round.name == "dm" or round.name == "jailbird" then
         local alive = zb:CheckAlive(true)
         -- Both modes end with one survivor; a wipe or forced multi-player end is not a win.
         if #alive == 1 then

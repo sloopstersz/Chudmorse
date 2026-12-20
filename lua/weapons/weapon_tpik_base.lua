@@ -218,8 +218,9 @@ if CLIENT then
             local pos,ang = self.worldModel:GetPos(),self.worldModel:GetAngles()
             local huy = self.worldModel:GetModel() == self.WorldModelReal
             
+            local baseMat = huy and self.worldModel:GetBoneMatrix(self.basebone or 1)
             if IsValid(self:GetOwner()) or self.DontChangeDropped then
-                pos,ang = LocalToWorld(self.weaponPos,self.weaponAng,huy and self.worldModel:GetBoneMatrix(self.basebone or 1):GetTranslation() or self.worldModel:GetPos(),huy and self.worldModel:GetBoneMatrix(self.basebone or 1):GetAngles() or self.worldModel:GetAngles())
+                pos,ang = LocalToWorld(self.weaponPos,self.weaponAng,baseMat and baseMat:GetTranslation() or self.worldModel:GetPos(),baseMat and baseMat:GetAngles() or self.worldModel:GetAngles())
             end
             self.worldModel2:SetModelScale(self.modelscale)
             self.worldModel2:SetRenderOrigin(pos)
@@ -233,9 +234,12 @@ if CLIENT then
 
         if self:IsLocal() and self.isTPIKBase then
             local camBone = WorldModel:LookupBone(self.ViewBobCamBone or "Camera_animated") or WorldModel:LookupBone("ValveBiped.Bip01_R_Hand")
-            if camBone then
-                local gAngles = WorldModel:GetBoneMatrix(camBone):GetAngles()
-                local _,gAngles = WorldToLocal(vector_origin,gAngles, WorldModel:GetPos(), WorldModel:GetBoneMatrix(WorldModel:LookupBone(self.ViewBobCamBase or "") or 0):GetAngles())
+            -- the bone matrices can be missing for a frame (model just swapped, or drawn from the ragdoll view)
+            local camMat = camBone and WorldModel:GetBoneMatrix(camBone)
+            local baseMat = camMat and WorldModel:GetBoneMatrix(WorldModel:LookupBone(self.ViewBobCamBase or "") or 0)
+            if camMat and baseMat then
+                local gAngles = camMat:GetAngles()
+                local _,gAngles = WorldToLocal(vector_origin,gAngles, WorldModel:GetPos(), baseMat:GetAngles())
                 self.OldAngPunch = self.OldAngPunch or gAngles
                 ViewPunch( ( self.OldAngPunch - gAngles )/(self.ViewPunchDiv or 100) )
                 self.OldAngPunch = gAngles

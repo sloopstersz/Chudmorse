@@ -172,8 +172,11 @@ end
 function MODE:PlayerDeath(ply)
 end
 util.AddNetworkString( "tdm_open_buymenu" )
+-- modes that use the TDM buy menu (Counter-Strike is built on TDM)
+local BUY_MODES = {tdm = true, cstrike = true}
+
 function MODE:ShowSpare1(ply ) -- OpenMenu
-	if CurrentRound().name ~= "tdm" then return end
+	if not BUY_MODES[CurrentRound().name] then return end
 	if not ply:Alive() then return end
 	net.Start( "tdm_open_buymenu" )
 	net.Send( ply )
@@ -183,7 +186,7 @@ util.AddNetworkString( "tdm_buyitem" )
 
 local AttachmentPrice = 50
 net.Receive("tdm_buyitem",function(len,ply)
-	if CurrentRound().name ~= "tdm" then return end
+	if not BUY_MODES[CurrentRound().name] then return end
 	if !CurrentRound().buymenu then return end
 	if ((zb.ROUND_START or 0) + 35 < CurTime()) then ply:ChatPrint("Time's up!") return end
 	local tItem = net.ReadTable()
