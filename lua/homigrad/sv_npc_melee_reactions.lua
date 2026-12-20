@@ -1,0 +1,1 @@
+-- NPC melee reactions were removed. This file is intentionally empty; it can be deleted.

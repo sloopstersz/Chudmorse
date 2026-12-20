@@ -158,6 +158,29 @@ COMMANDS.pointremove = {function(ply,args)
 
 end,1,"Remove point (points) on the map\nArgs - pointGroup, pointNumber ( * - allpoints )"}
 
+-- Chudmorse: hands you the toolgun on the Map Points tool (lua/weapons/gmod_tool/stools/zb_mappoints.lua).
+local function GivePointTool(ply, group)
+    if not IsValid(ply) or not ply:IsAdmin() then return end
+    if not ply:Alive() then ply:ChatPrint("Map Points: you need to be alive to hold the toolgun.") return end
+    if group and group ~= "" then
+        if not zb.Points[group] then ply:ChatPrint("Map Points: unknown group \"" .. group .. "\"") return end
+        ply:ConCommand("zb_mappoints_group " .. group)
+    end
+    if not ply:HasWeapon("gmod_tool") then ply:Give("gmod_tool") end
+    ply:ConCommand("gmod_toolmode zb_mappoints")
+    ply:SelectWeapon("gmod_tool")
+    zb.SendPointsToPly(ply)
+    ply:ChatPrint("Map Points: left click adds, right click removes, reload removes any. Pick the group in the tool menu (Q) or with !pointtool <group>.")
+end
+
+COMMANDS.pointtool = {function(ply, args)
+    GivePointTool(ply, args[1])
+end, 1, "Gives you the Map Points toolgun\nArgs - [pointGroup]"}
+
+concommand.Add("zb_pointtool", function(ply, cmd, args)
+    GivePointTool(ply, args[1])
+end)
+
 -- Передача клиенту точек
 
 function zb.SendPointsToPly(ply, shouldprint)

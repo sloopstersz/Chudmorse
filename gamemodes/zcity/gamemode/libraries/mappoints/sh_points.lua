@@ -49,15 +49,18 @@ if CLIENT then
         angeye:RotateAroundAxis( angeye:Forward(), 90 )
         angeye:RotateAroundAxis( angeye:Right(), 90 )
     
-        for id, points in ipairs(zb.ClPoints) do
+        -- ClPoints is keyed by group name, so this has to be pairs (ipairs drew nothing).
+        for id, points in pairs(zb.ClPoints) do
+            if not istable(points) then continue end
             for id2, point in ipairs(points) do
                 local pos = point.pos
-                local ang = point.ang
+                local ang = point.ang or angle_zero
+                if not isvector(pos) then continue end
     
                 render.SetColorMaterial() -- white material for easy coloring
     
-                local color = zb.Points[id].Color
-                local name = zb.Points[id].Name
+                local color = (zb.Points[id] and zb.Points[id].Color) or Color(255, 255, 255)
+                local name = (zb.Points[id] and zb.Points[id].Name) or id
                 local text = name .. " #" .. id2
                 local txtsize = surface.GetTextSize(text)
                 
@@ -99,4 +102,4 @@ if CLIENT then
     
 end
 
---PrintTable(zb.GetAllPoints())
+--PrintTable(zb.GetAllPoints())

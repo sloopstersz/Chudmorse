@@ -60,8 +60,7 @@ end
 -- still on the server, so they never load, never get picked and never show up in F6 / votes.
 -- Remove a name here to bring the mode back.
 zb.DisabledModes = {
-	framed = true,   -- Framed!
-	zzombies = true, -- Z-Zombies
+	framed = true,   -- Framed! (now a homicide modifier: modes/homicide/sv_framed_modifier.lua)
 }
 
 local function InitMode()

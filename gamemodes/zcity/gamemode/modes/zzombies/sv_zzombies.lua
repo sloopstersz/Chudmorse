@@ -1,15 +1,20 @@
 local MODE = MODE
 
 MODE.name = "zzombies"
-MODE.PrintName = "Z-Zombies"
+MODE.PrintName = "Zombie Survival"
 MODE.Chance = 0.02
 
--- Pre-round time before Phase One. The 7 second startup screen plays inside this.
+-- Pre-round time. The 7 second startup screen plays inside this.
 local FIRST_PREROUND = 8
 MODE.start_time = FIRST_PREROUND
 
--- Phase timing is fixed by the mode, unaffected by an old archived console value.
--- One large tablet-style supply crate is delivered each cooldown.
+-- Zombie Survival (reworked from the three-phase Z-Zombies):
+--   * everyone starts as a survivor; NPC zombies keep coming out around the map, more and
+--     faster the longer the round goes
+--   * the National Guard arrives after MODE.GuardArrival seconds (3:30), picked from the dead
+--   * then survivors get to the extraction (helicopter / ground points) within the window;
+--     on maps with no extraction points, everyone still alive when the window ends is rescued
+--   * no phases, no supply drops: guns are simply more common in the map's searchables
 
 util.AddNetworkString("zzombies_start")
 util.AddNetworkString("zzombies_popup")
@@ -25,6 +30,7 @@ local POPUP_CENTER = 0
 local POPUP_TOPRIGHT = 1
 local POPUP_ALERT = 2
 
+local zombieCapConVar = CreateConVar("zzombies_max_zombies", "36", FCVAR_ARCHIVE, "Most NPC zombies alive at once in Zombie Survival", 4, 120)
 
 local function ModeActive()
 	return zb.CROUND == MODE.name
@@ -60,21 +66,25 @@ local function AliveSurvivors()
 	return list
 end
 
--- Zombies may killbind; survivors retain the existing restriction.
-hook.Add("CanPlayerSuicide", "ZZombies_NoSuicide", function(ply)
-	if ModeActive() then
-        if ZZIsZombie and ZZIsZombie(ply) then return true end
-		ply:ChatPrint("No thanks buster")
-		return false
+-- Everyone the zombies go after: survivors and the guard.
+local function ZombieTargets()
+	local list = {}
+
+	for _, ply in player.Iterator() do
+		if ply:Alive() and ply:Team() ~= TEAM_SPECTATOR and not ply.ZZ_Extracted then
+			list[#list + 1] = ply
+		end
 	end
-end)
+
+	return list
+end
+
 
 --------------------------------------------------------------------------------
 -- Loot
 --
--- No loose items and no crates are spawned during the phases. Loot only comes out of
--- the searchable containers that are already on the map (plus the supply boxes dropped
--- during cooldowns, see below), using separate map and supply pools. Firearms are rarer than melee weapons.
+-- No loose items and no crates are spawned. Loot only comes out of the searchable containers
+-- already on the map. Firearms and their ammo are a lot more common than in the old mode.
 --------------------------------------------------------------------------------
 
 MODE.LootSpawn = false -- turns off the periodic loot/crate spawner
@@ -89,15 +99,12 @@ MODE.Lootables = setmetatable({}, {
 	end
 })
 
--- Separate map and supply-crate weapon pools. Group weights keep firearms rare
--- even when the firearm list contains more entries than the melee list.
-local MAP_MELEE = {"weapon_pocketknife", "weapon_hg_shovel", "weapon_hg_sledgehammer", "weapon_hg_tonfa", "weapon_hg_machete", "weapon_pan", "weapon_hg_spear", "weapon_hammer", "weapon_hg_axe", "weapon_hg_extinguisher", "weapon_hg_crowbar", "weapon_buck200knife", "weapon_brick", "weapon_bat", "weapon_metalbat"}
-local MAP_GUNS = {"weapon_px4beretta", "weapon_browninghp", "weapon_cz75", "weapon_p22", "weapon_makarov", "weapon_pm9", "weapon_revolver2", "weapon_tokarev", "weapon_dracovska", "weapon_doublebarrel", "weapon_remington870_long", "weapon_doublebarrel_short", "weapon_remington870_sawed_off", "weapon_kar98", "weapon_mosin", "weapon_skorpion", "weapon_mac11", "weapon_uzi", "weapon_mini14", "weapon_ruger", "weapon_hg_crossbow", "weapon_hg_bow", "weapon_sks", "weapon_akmwreked"}
-local CRATE_MELEE = {"weapon_combatknife", "weapon_sogknife"}
-local CRATE_GUNS = {"weapon_sr25", "weapon_xm1014", "weapon_fn45", "weapon_m45", "weapon_m249", "weapon_mp5", "weapon_p90", "weapon_vector", "weapon_mp7", "weapon_ar15", "weapon_ak200", "weapon_hk416"}
+local MAP_MELEE = {"weapon_pocketknife", "weapon_hg_shovel", "weapon_hg_sledgehammer", "weapon_hg_tonfa", "weapon_hg_machete", "weapon_pan", "weapon_hg_spear", "weapon_hammer", "weapon_hg_axe", "weapon_hg_extinguisher", "weapon_hg_crowbar", "weapon_buck200knife", "weapon_brick", "weapon_bat", "weapon_metalbat", "weapon_combatknife", "weapon_sogknife"}
+local MAP_GUNS = {"weapon_px4beretta", "weapon_browninghp", "weapon_cz75", "weapon_p22", "weapon_makarov", "weapon_pm9", "weapon_revolver2", "weapon_tokarev", "weapon_dracovska", "weapon_doublebarrel", "weapon_remington870_long", "weapon_doublebarrel_short", "weapon_remington870_sawed_off", "weapon_kar98", "weapon_mosin", "weapon_skorpion", "weapon_mac11", "weapon_uzi", "weapon_mini14", "weapon_ruger", "weapon_hg_crossbow", "weapon_hg_bow", "weapon_sks", "weapon_akmwreked", "weapon_glock17", "weapon_m1911"}
+local RARE_GUNS = {"weapon_sr25", "weapon_xm1014", "weapon_fn45", "weapon_m45", "weapon_mp5", "weapon_p90", "weapon_vector", "weapon_mp7", "weapon_ar15", "weapon_ak200", "weapon_hk416", "weapon_remington870"}
 local SUPPLIES = {
-    {0.1, "weapon_xdebarricade"},
-    {1, "weapon_zz_antidote"}, {2, "weapon_zz_recovery_pills"},
+    {0.3, "weapon_xdebarricade"},
+    {2, "weapon_zz_recovery_pills"},
     {1.2, "ent_armor_vest1"}, {1.2, "ent_armor_mask2"},
     {0.6, "ent_armor_helmet6"}, {1.2, "ent_armor_mask3"}, {1.2, "ent_armor_helmet2"},
     {7, "weapon_bandage_sh"}, {7, "weapon_scpsl_018"}, {3.5, "weapon_bigbandage_sh"},
@@ -120,8 +127,7 @@ local function AddGroup(pool, classes, weight)
 end
 local function MatchingAmmo()
     local result, seen = {}, {}
-    -- Include ammo for both pools so crate weapons can be resupplied around the map.
-    for _, group in ipairs({MAP_MELEE, MAP_GUNS, CRATE_GUNS}) do
+    for _, group in ipairs({MAP_GUNS, RARE_GUNS}) do
         for _, class in ipairs(group) do
             local weapon = weapons.Get(class)
             if weapon then
@@ -140,144 +146,32 @@ local function MatchingAmmo()
     end
     return result
 end
-local function BuildLootPool(supply, phase)
-    phase = math.Clamp(tonumber(phase) or 1, 1, 3)
+
+local lootPool
+local function BuildLootPool()
     local pool = {}
-    AddGroup(pool, supply and CRATE_MELEE or MAP_MELEE, 36)
-    AddGroup(pool, supply and CRATE_GUNS or MAP_GUNS, supply and ({6, 8, 12})[phase] or 6)
-    AddGroup(pool, MatchingAmmo(), supply and ({20, 24, 28})[phase] or 24)
+    AddGroup(pool, MAP_MELEE, 28)
+    AddGroup(pool, MAP_GUNS, 22)   -- was 6: guns are about four times as common
+    AddGroup(pool, RARE_GUNS, 4)
+    AddGroup(pool, MatchingAmmo(), 26)
     for _, entry in ipairs(SUPPLIES) do
-        if Registered(entry[2]) then
-            local weight = entry[1]
-            if supply and phase > 1 then
-                if entry[2] == "weapon_medkit_sh" or string.StartWith(entry[2], "ent_armor_") then
-                    weight = weight * phase
-                end
-            end
-            pool[#pool + 1] = {weight, entry[2]}
-        end
+        if Registered(entry[2]) then pool[#pool + 1] = {entry[1], entry[2]} end
     end
-    if not supply then
-        local total = 0
-        for _, entry in ipairs(pool) do total = total + entry[1] end
-        pool[#pool + 1] = {total * 0.25, false} -- Keep the existing 20% empty-roll chance.
-    end
+    local total = 0
+    for _, entry in ipairs(pool) do total = total + entry[1] end
+    pool[#pool + 1] = {total * 0.12, false} -- some searches come up empty
     return pool
 end
 function MODE:GetLootTable()
-    return BuildLootPool(false, 1)
-end
-local function GetSupplyLootTable(mode)
-    return BuildLootPool(true, mode.Phase)
+    lootPool = lootPool or BuildLootPool()
+    return lootPool
 end
 
 --------------------------------------------------------------------------------
--- Supply boxes
+--------------------------------------------------------------------------------
+-- Extraction and the National Guard
 --
--- The only boxes that are spawned. They drop during cooldowns, never during an active
--- phase, and are searched like any other container.
---------------------------------------------------------------------------------
-
-local function FindDropPos()
-    local points = GetPoints("zzombiessupply")
-    if #points == 0 then return nil end
-    local first = math.random(#points)
-    for offset = 0, #points - 1 do
-        local point = points[(first + offset - 1) % #points + 1]
-        local ground = util.TraceLine({
-            start = point + Vector(0, 0, 64),
-            endpos = point - Vector(0, 0, 256),
-            mask = MASK_SOLID_BRUSHONLY
-        })
-        if ground.Hit and not ground.StartSolid and ground.HitNormal.z >= 0.7 then
-            local landing = ground.HitPos + Vector(0, 0, 64)
-            local rise = util.TraceHull({
-                start = landing,
-                endpos = landing + Vector(0, 0, 1200),
-                mins = Vector(-48, -48, -48),
-                maxs = Vector(48, 48, 48),
-                mask = MASK_SOLID
-            })
-            local height = rise.Fraction * 1200 - 16
-            if not rise.StartSolid and height >= 192 then
-                local pos = landing + Vector(0, 0, height)
-                if util.IsInWorld(pos) then return pos end
-            end
-        end
-    end
-    return nil
-end
-
-local function DropSupplyBox()
-    local pos = FindDropPos()
-    if not pos then return false end
-
-    local box = ents.Create("zbox_lootbox")
-    if not IsValid(box) then return false end
-    box.Model = "models/props_junk/wood_crate002a.mdl"
-    box:SetModel(box.Model)
-    box:SetMaterial("models/mat_jack_aidbox")
-    box:SetPos(pos)
-    box:SetAngles(Angle(0, 0, 0))
-    box:Spawn()
-    box:Activate()
-    -- The container initializes physics before its model; rebuild for the large crate.
-    box:PhysicsInit(SOLID_VPHYSICS)
-    box:SetMoveType(MOVETYPE_VPHYSICS)
-    box:SetSolid(SOLID_VPHYSICS)
-    local phys = box:GetPhysicsObject()
-    if IsValid(phys) then
-        phys:SetMass(75)
-        phys:EnableMotion(true)
-        phys:EnableGravity(true)
-        phys:Wake()
-        phys:SetVelocity(Vector(0, 0, -100))
-    end
-    box.ZZ_Supply = true
-    box.CanGenerate = false
-    box.Loot = {}
-
-    local pool, total = {}, 0
-    for _, entry in ipairs(GetSupplyLootTable(MODE)) do
-        local class = entry[2]
-        if isstring(class) and (weapons.GetStored(class) or scripted_ents.GetStored(class)) then
-            total = total + entry[1]
-            pool[#pool + 1] = {total, class}
-        end
-    end
-    -- Exactly ten random items; antidote and recovery pills are not guaranteed.
-    local count = 10
-    for i = #box.Loot + 1, count do
-        local roll = math.Rand(0, total)
-        for _, entry in ipairs(pool) do
-            if roll <= entry[1] then
-                box.Loot[#box.Loot + 1] = {class = entry[2]}
-                break
-            end
-        end
-    end
-    return true
-end
-
-local function StartSupplyDrop()
-    if #GetPoints("zzombiessupply") == 0 then
-        SendPopup("Supply drop unavailable: place a zzombiessupply ZPoint.", 8, POPUP_TOPRIGHT)
-        return
-    end
-    local cooldownEnd = GetGlobalFloat("ZZ_CooldownEnd", 0)
-    local function Deliver()
-        if not ModeActive() or zb.ROUND_STATE ~= 1 then return end
-        if GetGlobalFloat("ZZ_CooldownEnd", 0) ~= cooldownEnd or CurTime() >= cooldownEnd then return end
-        -- Retry only when no clear landing spot was found; stop after one crate.
-        if not DropSupplyBox() then timer.Simple(1, Deliver) end
-    end
-    timer.Simple(1, Deliver)
-end
-
---------------------------------------------------------------------------------
--- Extraction and the National Guard (last phase)
---
--- The last phase has a 2 minute countdown. When it ends:
+-- GuardArrival seconds into the round:
 --   1. the helicopter is heard, everyone else gets "GET TO THE EXTRACTION!!!" and the
 --      extraction zones (zzombiesextraction points) show up,
 --   2. up to 5 spectators are picked as the National Guard and get their own intro
@@ -452,7 +346,11 @@ local function AnnounceExtraction(mode)
 
 	-- Helicopter arrival is silent; no imported exfil audio.
 
-	SendPopup("GET TO THE EXTRACTION!!!", 5, POPUP_ALERT, targets)
+	if mode.NoExtraction then
+		SendPopup("THE NATIONAL GUARD IS HERE! HOLD ON!!!", 5, POPUP_ALERT, targets)
+	else
+		SendPopup("GET TO THE EXTRACTION!!!", 5, POPUP_ALERT, targets)
+	end
 end
 
 -- The intro is over: spawn the guard the same way homicide does, then start the clock.
@@ -490,10 +388,7 @@ local function SpawnGuards(mode)
 	print(string.format("[Z-Zombies] National Guard spawned: %d player(s)", spawned))
 
 	PrintMessage(HUD_PRINTTALK, "National Guard have arrived.")
-	local deadline = CurTime() + mode.ExtractionWindow
-	local phaseEnd = GetGlobalFloat("ZZ_PhaseEnd", 0)
-	if not mode.TestGuardUntil and phaseEnd > 0 then deadline = phaseEnd end
-	SetGlobalFloat("ZZ_ExtractDeadline", deadline)
+	SetGlobalFloat("ZZ_ExtractDeadline", CurTime() + mode.ExtractionWindow)
 end
 
 -- Runs the arrival in order: pick + intro, helicopter, spawn.
@@ -644,14 +539,353 @@ local function UpdateExtraction(mode)
     if IsValid(heli) then SendZones() end
 end
 
+
+--------------------------------------------------------------------------------
+-- NPC zombie director
+--
+-- Zombies come out of sight of the survivors, at zzombiesspawn points if the map has them,
+-- otherwise at the map's random spawn points / navmesh. How many may be alive at once and how
+-- fast they come grows over the round. Zombies always know where the nearest survivor is.
+--------------------------------------------------------------------------------
+
+local ZOMBIE_TYPES = {
+	{class = "npc_zombie",       weight = 10, model = "models/zombie/classic.mdl"},
+	{class = "npc_fastzombie",   weight = 3,  model = "models/zombie/fast.mdl"},
+	{class = "npc_zombine",      weight = 2,  model = "models/zombie/zombie_soldier.mdl"},
+	{class = "npc_poisonzombie", weight = 1,  model = "models/zombie/poison.mdl", lateOnly = true},
+}
+
+local HULL_MINS, HULL_MAXS = Vector(-16, -16, 0), Vector(16, 16, 72)
+local UP = Vector(0, 0, 1)
+
+MODE.Zombies = MODE.Zombies or {}
+
+local function PickZombieType(progress)
+	local total, list = 0, {}
+	for _, data in ipairs(ZOMBIE_TYPES) do
+		if (not data.lateOnly or progress >= 0.4) and util.IsValidModel(data.model) then
+			list[#list + 1] = data
+			total = total + data.weight
+		end
+	end
+	if total <= 0 then return "npc_zombie" end
+	local roll = math.Rand(0, total)
+	for _, data in ipairs(list) do
+		roll = roll - data.weight
+		if roll <= 0 then return data.class end
+	end
+	return list[1].class
+end
+
+-- Every place a zombie may come out of. Built once a round.
+local function BuildSpawnSpots()
+	local spots = GetPoints("zzombiesspawn")
+	if #spots > 0 then return spots end
+
+	for _, pos in ipairs(GetPoints("RandomSpawns")) do spots[#spots + 1] = pos end
+
+	if navmesh and navmesh.IsLoaded and navmesh.IsLoaded() then
+		local areas = navmesh.GetAllNavAreas()
+		local step = math.max(1, math.floor(#areas / 400))
+		for i = 1, #areas, step do
+			local area = areas[i]
+			if IsValid(area) and not area:IsUnderwater() and area:GetSizeX() >= 32 and area:GetSizeY() >= 32 then
+				spots[#spots + 1] = area:GetCenter()
+			end
+		end
+	end
+
+	if #spots == 0 then
+		for _, class in ipairs({"info_player_start", "info_player_deathmatch", "info_player_combine", "info_player_rebel", "info_player_terrorist", "info_player_counterterrorist"}) do
+			for _, ent in ipairs(ents.FindByClass(class)) do spots[#spots + 1] = ent:GetPos() end
+		end
+	end
+
+	return spots
+end
+
+local function SpotFree(pos)
+	local tr = util.TraceHull({start = pos + UP * 4, endpos = pos + UP * 4, mins = HULL_MINS, maxs = HULL_MAXS, mask = MASK_NPCSOLID})
+	return not tr.StartSolid and not tr.AllSolid
+end
+
+local function SeenBy(pos, targets)
+	local head = pos + UP * 48
+	for _, ply in ipairs(targets) do
+		local tr = util.TraceLine({start = ply:EyePos(), endpos = head, mask = MASK_OPAQUE, filter = ply})
+		if not tr.Hit then return true end
+	end
+	return false
+end
+
+local function NearestDistSqr(pos, targets)
+	local best = math.huge
+	for _, ply in ipairs(targets) do
+		local d = pos:DistToSqr(ply:GetPos())
+		if d < best then best = d end
+	end
+	return best
+end
+
+local function FindZombieSpot(mode, targets)
+	local spots = mode.ZombieSpots
+	if not spots or #spots == 0 then return end
+
+	local minD, maxD = mode.ZombieMinDistance ^ 2, mode.ZombieMaxDistance ^ 2
+	local fallback
+
+	for _ = 1, 16 do
+		local pos = spots[math.random(#spots)]
+		local d = NearestDistSqr(pos, targets)
+		if d >= minD and SpotFree(pos) then
+			if d <= maxD and not SeenBy(pos, targets) then return pos end
+			if not fallback and d >= (minD * 2.25) and not SeenBy(pos, targets) then fallback = pos end
+		end
+	end
+
+	return fallback
+end
+
+local function CountZombies(mode)
+	local n = 0
+	for npc in pairs(mode.Zombies) do
+		if IsValid(npc) and npc:Health() > 0 then n = n + 1 else mode.Zombies[npc] = nil end
+	end
+	return n
+end
+
+local function SpawnZombie(mode, pos, progress, targets)
+	local npc = ents.Create(PickZombieType(progress))
+	if not IsValid(npc) then return end
+
+	local nearest, best = nil, math.huge
+	for _, ply in ipairs(targets) do
+		local d = pos:DistToSqr(ply:GetPos())
+		if d < best then nearest, best = ply, d end
+	end
+
+	npc:SetPos(pos + UP * 4)
+	if IsValid(nearest) then npc:SetAngles(Angle(0, (nearest:GetPos() - pos):Angle().y, 0)) end
+	npc:SetKeyValue("spawnflags", tostring(bit.bor(512, 8192))) -- fade corpse, don't drop weapons
+	npc:Spawn()
+	npc:Activate()
+	npc:DropToFloor()
+	npc.ZZHorde = true
+	npc.ZZLastNear = CurTime()
+	if npc.SetMaxLookDistance then npc:SetMaxLookDistance(6000) end
+
+	mode.Zombies[npc] = true
+	return npc
+end
+
+-- Doors: zombies that get stuck at one bash it until it gives. Doors the destructible-door
+-- script knows (sdd_main_script.lua) break apart; any other door is forced open.
+local DOOR_CLASSES = {prop_door_rotating = true, func_door = true, func_door_rotating = true}
+local DOOR_HP = 300 -- for doors the destructible-door script doesn't handle
+local BASH_DAMAGE = {npc_zombie = 90, npc_fastzombie = 45, npc_zombine = 110, npc_poisonzombie = 140}
+local BASH_SOUNDS = {"npc/zombie/zombie_pound_door.wav", "physics/wood/wood_plank_impact_hard1.wav", "physics/wood/wood_plank_impact_hard4.wav"}
+
+local function FindDoor(npc)
+	local center = npc:WorldSpaceCenter()
+	local best, bestDist
+	for _, ent in ipairs(ents.FindInSphere(center, 80)) do
+		if DOOR_CLASSES[ent:GetClass()] and not ent.breck and not ent:GetNoDraw() then
+			local d = ent:NearestPoint(center):DistToSqr(center)
+			if not bestDist or d < bestDist then best, bestDist = ent, d end
+		end
+	end
+	return best
+end
+
+local function ForceDoorOpen(door, npc)
+	door:Fire("Unlock")
+	if door:GetClass() == "prop_door_rotating" then
+		local name = "zz_doorbasher_" .. npc:EntIndex()
+		npc:SetName(name)
+		door:Fire("OpenAwayFrom", name)
+	else
+		door:Fire("Open")
+	end
+	door.ZZForcedOpen = CurTime()
+end
+
+local function BashDoor(npc, door)
+	local now = CurTime()
+	if (npc.ZZNextBash or 0) > now then return end
+	npc.ZZNextBash = now + 1.2
+
+	local yaw = (door:WorldSpaceCenter() - npc:GetPos()):Angle().y
+	npc:SetAngles(Angle(0, yaw, 0))
+	if npc.AddGesture and npc:SelectWeightedSequence(ACT_GESTURE_MELEE_ATTACK1) > 0 then
+		npc:AddGesture(ACT_GESTURE_MELEE_ATTACK1)
+	end
+	door:EmitSound(BASH_SOUNDS[math.random(#BASH_SOUNDS)], 80, math.random(90, 110))
+	util.ScreenShake(door:WorldSpaceCenter(), 2, 10, 0.3, 300)
+
+	local damage = BASH_DAMAGE[npc:GetClass()] or 80
+	local dmg = DamageInfo()
+	dmg:SetDamage(damage)
+	dmg:SetDamageType(DMG_CLUB)
+	dmg:SetAttacker(npc)
+	dmg:SetInflictor(npc)
+	dmg:SetDamagePosition(door:NearestPoint(npc:WorldSpaceCenter()))
+	dmg:SetDamageForce((door:WorldSpaceCenter() - npc:WorldSpaceCenter()):GetNormalized() * damage * 40)
+
+	-- Destructible doors take the hit through their own system.
+	if SDD_DamageDoor and door:GetClass() == "prop_door_rotating" and SDD_DamageDoor(door, damage, dmg) then
+		return
+	end
+
+	door.ZZDoorHP = (door.ZZDoorHP or DOOR_HP) - damage
+	if door.ZZDoorHP <= 0 then
+		door.ZZDoorHP = DOOR_HP
+		ForceDoorOpen(door, npc)
+	end
+end
+
+-- Zombies always pick a fight with the nearest player and keep at it. Ones that stop moving
+-- get re-ordered, bash doors in their way, and are recycled if they stay stuck out of sight.
+local function DriveZombies(mode, targets)
+	local now = CurTime()
+	local despawn = mode.ZombieDespawnDistance ^ 2
+
+	for npc in pairs(mode.Zombies) do
+		if not IsValid(npc) or npc:Health() <= 0 then mode.Zombies[npc] = nil continue end
+
+		local pos = npc:GetPos()
+		local target, best, chase = nil, math.huge, nil
+		for _, ply in ipairs(targets) do
+			local body = hg.GetCurrentCharacter and hg.GetCurrentCharacter(ply) or ply
+			if not IsValid(body) then body = ply end
+			local d = pos:DistToSqr(body:GetPos())
+			if d < best then target, best, chase = ply, d, body end
+		end
+
+		local seen = SeenBy(pos, targets)
+		if best < despawn or seen then
+			npc.ZZLastNear = now
+		elseif now - (npc.ZZLastNear or now) > 25 then
+			-- Too far away for too long: take it out so a new one can come out near the action.
+			mode.Zombies[npc] = nil
+			npc:Remove()
+			continue
+		end
+
+		if not IsValid(target) then continue end
+
+		-- Hate every player, always, and know where the target is.
+		npc.ZZHated = npc.ZZHated or {}
+		if not npc.ZZHated[target] then
+			npc:AddEntityRelationship(target, D_HT, 99)
+			npc.ZZHated[target] = true
+		end
+		npc:SetEnemy(target)
+		npc:UpdateEnemyMemory(target, chase:GetPos())
+
+		-- Stuck check: how far it moved since the last tick.
+		local moved = npc.ZZLastPos and npc.ZZLastPos:DistToSqr(pos) or 0
+		npc.ZZLastPos = pos
+		local far = best > 80 * 80
+		if far and moved < 16 * 16 then
+			npc.ZZStuckTicks = (npc.ZZStuckTicks or 0) + 1
+		else
+			npc.ZZStuckTicks = 0
+		end
+
+		-- Players knocked down into a ragdoll: the engine's attack can't reach the body, so hit it here.
+		if chase ~= target and best < 70 * 70 then
+			if (npc.ZZNextBodyHit or 0) <= now then
+				npc.ZZNextBodyHit = now + 1.3
+				npc:SetAngles(Angle(0, (chase:GetPos() - pos):Angle().y, 0))
+				if npc.AddGesture and npc:SelectWeightedSequence(ACT_GESTURE_MELEE_ATTACK1) > 0 then
+					npc:AddGesture(ACT_GESTURE_MELEE_ATTACK1)
+				end
+				local dmg = DamageInfo()
+				dmg:SetDamage(npc:GetClass() == "npc_fastzombie" and 8 or 15)
+				dmg:SetDamageType(DMG_SLASH)
+				dmg:SetAttacker(npc)
+				dmg:SetInflictor(npc)
+				dmg:SetDamagePosition(chase:WorldSpaceCenter())
+				dmg:SetDamageForce((chase:WorldSpaceCenter() - npc:WorldSpaceCenter()):GetNormalized() * 300)
+				chase:TakeDamageInfo(dmg)
+				npc:EmitSound("npc/zombie/claw_strike" .. math.random(1, 3) .. ".wav", 75)
+			end
+			continue
+		end
+
+		if (npc.ZZStuckTicks or 0) >= 2 then
+			local door = FindDoor(npc)
+			if IsValid(door) then
+				BashDoor(npc, door)
+				continue
+			end
+		end
+
+		-- Stuck for a long time somewhere nobody can see: recycle it.
+		if (npc.ZZStuckTicks or 0) >= 15 and not seen then
+			mode.Zombies[npc] = nil
+			npc:Remove()
+			continue
+		end
+
+		-- Idle, wandering or lost: send it after the target again.
+		if far and (not npc:IsMoving() or (npc.ZZStuckTicks or 0) >= 2) then
+			if npc:Visible(chase) then
+				npc:SetSchedule(SCHED_CHASE_ENEMY)
+			else
+				npc:SetLastPosition(chase:GetPos())
+				npc:SetSchedule(SCHED_FORCED_GO_RUN)
+			end
+		end
+	end
+end
+
+local function UpdateDirector(mode)
+	local now = CurTime()
+	if (mode.NextDirectorThink or 0) > now then return end
+	mode.NextDirectorThink = now + 1
+
+	local targets = ZombieTargets()
+	if #targets == 0 then return end
+
+	if (mode.NextDrive or 0) <= now then
+		mode.NextDrive = now + 1
+		DriveZombies(mode, targets)
+	end
+
+	local start = GetGlobalFloat("ZZ_RoundStart", now)
+	local progress = math.Clamp((now - start) / mode.GuardArrival, 0, 1)
+
+	local survivors = #AliveSurvivors()
+	local cap = (mode.ZombieBaseCap + mode.ZombieCapPerSurvivor * math.max(survivors, 1)) * (0.5 + 0.5 * progress)
+	cap = math.min(math.floor(cap), zombieCapConVar:GetInt())
+
+	if (mode.NextZombieSpawn or 0) > now then return end
+	mode.NextZombieSpawn = now + Lerp(progress, mode.ZombieSpawnIntervalStart, mode.ZombieSpawnIntervalEnd)
+
+	local alive = CountZombies(mode)
+	local batch = math.min(cap - alive, progress >= 0.5 and 2 or 1)
+
+	for _ = 1, batch do
+		local pos = FindZombieSpot(mode, targets)
+		if not pos then break end
+		SpawnZombie(mode, pos, progress, targets)
+	end
+end
+
+local function RemoveZombies(mode)
+	for npc in pairs(mode.Zombies or {}) do
+		if IsValid(npc) then npc:Remove() end
+	end
+	mode.Zombies = {}
+end
+
 --------------------------------------------------------------------------------
 -- Round flow
 --
--- One round, three phases. A phase finishing does NOT end the round: nobody is
--- respawned and nothing is cleaned up, so players keep everything they have. After
--- Phase One and Phase Two there is a cooldown, then the next phase begins. The last phase
--- ends through extraction. The round ends once no survivor is left in the field (all
--- extracted or dead) or the 2 minute extraction window runs out.
+-- One clock: the National Guard arrives GuardArrival seconds in, then the extraction window.
+-- The round ends when no survivor is left in the field (all extracted or dead), or when the
+-- extraction window runs out.
 --------------------------------------------------------------------------------
 
 function MODE:CheckAlivePlayers()
@@ -659,116 +893,38 @@ function MODE:CheckAlivePlayers()
 end
 
 -- Hot reloads or switching modes mid-round can leave runtime fields unset.
--- Restore the phase from replicated state without restarting an existing deadline.
-local function EnsurePhaseState(mode)
-    local function Positive(value, fallback)
-        value = tonumber(value)
-        if not value or value ~= value or value <= 0 or value == math.huge then return fallback end
-        return value
-    end
-    mode.PhaseCount = math.max(1, math.floor(Positive(mode.PhaseCount, 3)))
-    mode.PhaseDuration = Positive(mode.PhaseDuration, 300)
-    mode.PhaseCooldown = Positive(mode.PhaseCooldown, 60)
-    mode.GuardIntroDuration = Positive(mode.GuardIntroDuration, 10)
-    mode.ExtractionWindow = Positive(mode.ExtractionWindow, 120)
-    mode.Phase = math.Clamp(math.floor(Positive(mode.Phase,
-        Positive(GetGlobalInt("ZZ_Phase", 1), 1))), 1, mode.PhaseCount)
-end
-
--- A phase is now running.
-local function StartPhaseTimer(mode)
-    EnsurePhaseState(mode)
-	local now = CurTime()
-
-	mode.PhaseActive = true
-
-	SetGlobalInt("ZZ_Phase", mode.Phase)
-	SetGlobalFloat("ZZ_RoundStart", now)
-	SetGlobalFloat("ZZ_PhaseEnd", now + mode.PhaseDuration)
-	SetGlobalFloat("ZZ_CooldownEnd", 0)
-
-	-- Last phase: the helicopter is on its way.
-	if mode.Phase >= mode.PhaseCount then
-		mode.GuardPrepared = false
-		mode.GuardAnnounced = false
-		mode.GuardSpawned = false
-		mode.GuardList = {}
-
-		SetGlobalFloat("ZZ_ExtractDeadline", 0)
-		SetGlobalFloat("ZZ_ExtractETA", now + mode.PhaseDuration - mode.GuardIntroDuration - mode.ExtractionWindow)
+local function EnsureState(mode)
+	local function Positive(value, fallback)
+		value = tonumber(value)
+		if not value or value ~= value or value <= 0 or value == math.huge then return fallback end
+		return value
 	end
+	mode.GuardArrival = Positive(mode.GuardArrival, 210)
+	mode.GuardIntroDuration = Positive(mode.GuardIntroDuration, 10)
+	mode.GuardPreroll = Positive(mode.GuardPreroll, 2)
+	mode.ExtractionWindow = Positive(mode.ExtractionWindow, 120)
+	mode.Zombies = mode.Zombies or {}
 end
-
--- A phase was cleared: supplies come in and the next phase counts down. ZZ_Phase already
--- shows the upcoming phase so the cooldown UI can name it.
-local function StartCooldown(mode)
-	mode.PhaseActive = false
-	mode.Phase = mode.Phase + 1
-
-	SetGlobalInt("ZZ_Phase", mode.Phase)
-	SetGlobalFloat("ZZ_PhaseEnd", 0)
-	SetGlobalFloat("ZZ_CooldownEnd", CurTime() + mode.PhaseCooldown)
-
-    local ok, err = pcall(function()
-	SendPopup("The government has sent you supplies from the air. Good luck!", 8, POPUP_TOPRIGHT)
-	EmitSound("snd_jack_hmcd_heli2.mp3", vector_origin, 0, CHAN_AUTO, 1, 125, 0, 100)
-
-	StartSupplyDrop()
-    end)
-    if not ok then ErrorNoHalt("[Z-Zombies] Supply drop failed: " .. tostring(err) .. "\n") end
-end
-
--- Keep the phase clock independent of guard/extraction updates and the shared
--- round Think timer. Both callers use the same deadlines, so a transition can
--- happen only once even if they run on the same frame.
-local function AdvancePhaseClock(mode)
-    EnsurePhaseState(mode)
-    local now = CurTime()
-    local cooldownEnd = GetGlobalFloat("ZZ_CooldownEnd", 0)
-    if cooldownEnd > 0 then
-        if now >= cooldownEnd then StartPhaseTimer(mode) end
-        return true
-    end
-    local phaseEnd = GetGlobalFloat("ZZ_PhaseEnd", 0)
-    if phaseEnd <= 0 then
-        StartPhaseTimer(mode)
-        phaseEnd = GetGlobalFloat("ZZ_PhaseEnd", 0)
-    end
-    if mode.Phase < mode.PhaseCount then
-        if mode.SkipPhase or (phaseEnd > 0 and now >= phaseEnd) then
-            mode.SkipPhase = false
-            StartCooldown(mode)
-        end
-        return true
-    end
-    return false
-end
-
-local nextPhaseCheck = 0
-hook.Add("Think", "ZZombiesPhaseClock", function()
-    if CurTime() < nextPhaseCheck then return end
-    nextPhaseCheck = CurTime() + 0.1
-    if not ModeActive() or zb.ROUND_STATE ~= 1 then return end
-    local mode = CurrentRound()
-    if not mode or mode.name ~= "zzombies" then return end
-    AdvancePhaseClock(mode)
-end)
 
 -- Tells admins when a point group the mode needs hasn't been set on this map.
-local function WarnMissingPoints()
+local function WarnMissingPoints(mode)
 	local missing = {}
 
-	if #GetPoints("zzombiesextraction") == 0 and #GetPoints("zzombiesgroundextraction") == 0 then
-		missing[#missing + 1] = "zzombiesextraction (there will be no extraction zone)"
+	if mode.NoExtraction then
+		missing[#missing + 1] = "zzombiesextraction (survivors are rescued where they stand)"
 	end
 
 	if #GetPoints("zzombiesguard") == 0 then
 		missing[#missing + 1] = "zzombiesguard (the National Guard will use a random spawn)"
 	end
 
+	if #GetPoints("zzombiesspawn") == 0 then
+		missing[#missing + 1] = "zzombiesspawn (zombies use random spawns / navmesh)"
+	end
+
 	if #missing == 0 then return end
 
-	local msg = "[Z-Zombies] No points set for: " .. table.concat(missing, "; ") .. ". Use the zbattle toolgun."
+	local msg = "[Zombie Survival] No points set for: " .. table.concat(missing, "; ") .. ". Use the zbattle toolgun."
 	print(msg)
 
 	for _, ply in player.Iterator() do
@@ -777,20 +933,22 @@ local function WarnMissingPoints()
 end
 
 function MODE:Intermission()
-    EnsurePhaseState(self)
-    self.GroundExtraction = #GetPoints("zzombiesgroundextraction") > 0
-    SetGlobalBool("ZZ_GroundExtraction", self.GroundExtraction)
-    if IsValid(self.ExfilHelicopter) then self.ExfilHelicopter:Remove() end
-    self.ExfilHelicopter, self.ExfilPoint, self.NextExfilAttempt = nil, nil, nil
-    SetGlobalEntity("ZZ_ExfilHelicopter", NULL)
+	EnsureState(self)
+	lootPool = nil
+	self.GroundExtraction = #GetPoints("zzombiesgroundextraction") > 0
+	self.NoExtraction = not self.GroundExtraction and #GetPoints("zzombiesextraction") == 0
+	SetGlobalBool("ZZ_GroundExtraction", self.GroundExtraction)
+	SetGlobalBool("ZZ_NoExtraction", self.NoExtraction)
+	if IsValid(self.ExfilHelicopter) then self.ExfilHelicopter:Remove() end
+	self.ExfilHelicopter, self.ExfilPoint, self.NextExfilAttempt = nil, nil, nil
+	SetGlobalEntity("ZZ_ExfilHelicopter", NULL)
 	for _, ply in player.Iterator() do ply.ZZGuardReserved = nil ZZClearZombie(ply) end
+	RemoveZombies(self)
 	game.CleanUpMap()
 
-	self.Phase = 1
-	self.PhaseActive = false
 	self.OperationFailed = false
 	self.TimeUp = false
-	self.SkipPhase = false
+	self.Rescued = false
 	self.GuardPrepared = false
 	self.GuardAnnounced = false
 	self.GuardSpawned = false
@@ -798,7 +956,11 @@ function MODE:Intermission()
 	self.TestCaller = nil
 	self.TestGuardUntil = nil
 	self.Extracted = 0
-    self.AllSurvivorsExtracted = false
+	self.AllSurvivorsExtracted = false
+	self.NextZombieSpawn = 0
+	self.NextDirectorThink = 0
+	self.NextDrive = 0
+	self.ZombieSpots = nil
 
 	for _, ply in player.Iterator() do
 		ply.ZZ_Extracted = nil
@@ -806,12 +968,13 @@ function MODE:Intermission()
 		ply:SetNetVar("ZZ_ExtractStart", 0)
 	end
 
-	-- Three five-minute phases and two one-minute preparation periods.
-	self.ROUND_TIME = self.PhaseCount * self.PhaseDuration + (self.PhaseCount - 1) * self.PhaseCooldown
+	self.ROUND_TIME = self.GuardArrival + self.GuardIntroDuration + self.ExtractionWindow + 30
 
 	zb.START_TIME = CurTime() + FIRST_PREROUND
 	hg.UpdateRoundTime(self.ROUND_TIME, CurTime(), zb.START_TIME)
 
+	-- ZZ_Phase / ZZ_PhaseEnd / ZZ_CooldownEnd stay at 1 / 0 / 0: no phases, and with no phase
+	-- running the old player-zombie respawn (sh_chud_zombie_classes.lua) never switches on.
 	SetGlobalInt("ZZ_Phase", 1)
 	SetGlobalFloat("ZZ_PhaseStart", CurTime())
 	SetGlobalFloat("ZZ_RoundStart", 0)
@@ -821,86 +984,76 @@ function MODE:Intermission()
 	SetGlobalFloat("ZZ_ExtractDeadline", 0)
 end
 
--- One player starts as a player-controlled zombie.
+-- Everybody is a survivor. A few start with the barricade tool.
 function MODE:GiveEquipment()
-	local candidates = {}
+	local builders = {}
 
 	for _, ply in player.Iterator() do
-		if ply:Team() ~= TEAM_SPECTATOR then
-			candidates[#candidates + 1] = ply
-		end
-	end
+		if ply:Team() == TEAM_SPECTATOR then continue end
 
-	if #candidates == 0 then return end
-
-	local humans = {}
-	for _, ply in ipairs(candidates) do
-		if not ply:IsBot() then humans[#humans + 1] = ply end
-	end
-	local first = ChudTakeNextModeRole and ChudTakeNextModeRole("infector", candidates)
-    if not IsValid(first) then first = #humans > 0 and humans[math.random(#humans)] or nil end
-
-    local builders = {}
-	for _, ply in ipairs(candidates) do
 		ply:SetupTeam(0)
-
-		if ply == first then
-			zb.GiveRole(ply, "Infected", Color(190, 30, 30))
-			ZZApplyZombieClass(ply, "shambler", true, true)
-		else
-			zb.GiveRole(ply, "Survivor", Color(90, 200, 110))
-            if ply:Alive() then builders[#builders + 1] = ply end
-		end
+		zb.GiveRole(ply, "Survivor", Color(90, 200, 110))
+		if ply:Alive() then builders[#builders + 1] = ply end
 
 		net.Start("zzombies_start")
-			net.WriteBool(ply == first)
+			net.WriteBool(false)
 		net.Send(ply)
 	end
-    for i = 1, math.min(3, #builders) do
-        local index = math.random(#builders)
-        local builder = table.remove(builders, index)
-        builder:Give("weapon_xdebarricade")
-    end
 
+	for _ = 1, math.min(3, #builders) do
+		local builder = table.remove(builders, math.random(#builders))
+		builder:Give("weapon_xdebarricade")
+	end
 end
 
 function MODE:RoundStart()
-	self.Phase = 1
-	StartPhaseTimer(self)
-	WarnMissingPoints()
+	EnsureState(self)
+	local now = CurTime()
+
+	self.ZombieSpots = BuildSpawnSpots()
+	self.NextZombieSpawn = now + 5 -- a few seconds to get your bearings
+
+	SetGlobalFloat("ZZ_RoundStart", now)
+	SetGlobalFloat("ZZ_ExtractETA", now + self.GuardArrival)
+	SetGlobalFloat("ZZ_ExtractDeadline", 0)
+
+	WarnMissingPoints(self)
+	if #self.ZombieSpots == 0 then
+		print("[Zombie Survival] This map has no spawn points or navmesh to put zombies on.")
+	end
 end
 
--- Runs every tick while the round is live: the National Guard arrival, moving Phase One and
--- Two into their cooldowns, ending the cooldowns, and extraction in the last phase.
--- Phase One and Two clear after five minutes. Admins
--- can force a clear with zzombies_skipphase.
+-- No extraction points: everyone still standing when the window closes is rescued.
+local function RescueRemaining(mode)
+	for _, ply in ipairs(AliveSurvivors()) do
+		mode.Extracted = (mode.Extracted or 0) + 1
+		zb.GiveRole(ply, "Survivor", Color(90, 200, 110))
+	end
+	mode.Rescued = true
+end
+
 function MODE:RoundThink()
-    local phaseWaiting = AdvancePhaseClock(self)
-    -- Guard tests remain available, but cannot prevent clock advancement.
-    if not phaseWaiting or self.TestGuardUntil then UpdateGuardSequence(self) end
-    if phaseWaiting then return end
+	EnsureState(self)
+	UpdateDirector(self)
+	UpdateGuardSequence(self)
 
-	UpdateExtraction(self)
+	if not self.NoExtraction then UpdateExtraction(self) end
 
-    -- Finish through the normal round system immediately after processing
-    -- extraction, rather than waiting for the shared end-round polling hook.
-    if zb.ROUND_STATE == 1 and CurrentRound() == self and (self.Extracted or 0) > 0
-        and #AliveSurvivors() == 0 then
-        self.AllSurvivorsExtracted = true
-        self.OperationFailed = false
-        zb:EndRound()
-        return
-    end
+	if zb.ROUND_STATE == 1 and CurrentRound() == self and (self.Extracted or 0) > 0
+		and #AliveSurvivors() == 0 then
+		self.AllSurvivorsExtracted = true
+		self.OperationFailed = false
+		zb:EndRound()
+	end
 end
 
--- The round ends when no survivor is left in the field, or the extraction window runs out.
 function MODE:ShouldRoundEnd()
-    if IsValid(self.ExfilHelicopter) and (#self.ExfilHelicopter:Passengers() > 0
-        or self.ExfilHelicopter.State == "departing") then return false end
-    if self.AllSurvivorsExtracted or ((self.Extracted or 0) > 0 and #AliveSurvivors() == 0) then
-        self.OperationFailed = false
-        return true
-    end
+	if IsValid(self.ExfilHelicopter) and (#self.ExfilHelicopter:Passengers() > 0
+		or self.ExfilHelicopter.State == "departing") then return false end
+	if self.AllSurvivorsExtracted or ((self.Extracted or 0) > 0 and #AliveSurvivors() == 0) then
+		self.OperationFailed = false
+		return true
+	end
 	-- The admin guard test must not be cut short by an empty field.
 	if self.TestGuardUntil and CurTime() < self.TestGuardUntil then
 		return false
@@ -911,21 +1064,11 @@ function MODE:ShouldRoundEnd()
 		return true
 	end
 
-    if IsValid(self.ExfilHelicopter) and self.ExfilHelicopter.State == "departing"
-        then return false end
-
 	local deadline = GetGlobalFloat("ZZ_ExtractDeadline", 0)
-	if self.Phase >= self.PhaseCount and self.PhaseActive then
-		deadline = GetGlobalFloat("ZZ_PhaseEnd", deadline)
-	end
 	if deadline > 0 and CurTime() >= deadline then
+		if self.NoExtraction then RescueRemaining(self) end
 		self.TimeUp = true
 		self.OperationFailed = (self.Extracted or 0) == 0
-		return true
-	end
-
-	-- Admin skip in the last phase ends the round.
-	if self.Phase >= self.PhaseCount and GetGlobalFloat("ZZ_CooldownEnd", 0) == 0 and self.SkipPhase then
 		return true
 	end
 
@@ -933,40 +1076,40 @@ function MODE:ShouldRoundEnd()
 end
 
 function MODE:EndRound()
-    for _, ply in player.Iterator() do
-        if ply.ZZExfilPreviousTeam ~= nil then ply:SetTeam(ply.ZZExfilPreviousTeam) end
-    end
-    if IsValid(self.ExfilHelicopter) then self.ExfilHelicopter:Remove() end
-    self.ExfilHelicopter, self.ExfilPoint, self.NextExfilAttempt = nil, nil, nil
-    SetGlobalEntity("ZZ_ExfilHelicopter", NULL)
+	for _, ply in player.Iterator() do
+		if ply.ZZExfilPreviousTeam ~= nil then ply:SetTeam(ply.ZZExfilPreviousTeam) end
+	end
+	if IsValid(self.ExfilHelicopter) then self.ExfilHelicopter:Remove() end
+	self.ExfilHelicopter, self.ExfilPoint, self.NextExfilAttempt = nil, nil, nil
+	SetGlobalEntity("ZZ_ExfilHelicopter", NULL)
 	for _, ply in player.Iterator() do ply.ZZGuardReserved = nil ZZClearZombie(ply) end
-	self.PhaseActive = false
 	self.TestGuardUntil = nil
 
 	-- Everything below is cleanup. A problem in it must never stop the round from ending,
 	-- so it is guarded and reports to the console instead.
 	local ok, err = pcall(function()
+		RemoveZombies(self)
+
 		for _, ply in player.Iterator() do
 			ply.ZZ_ExtractStart = nil
 			ply:SetNetVar("ZZ_ExtractStart", 0)
 		end
 
-		SetGlobalFloat("ZZ_PhaseEnd", 0)
-		SetGlobalFloat("ZZ_CooldownEnd", 0)
+		SetGlobalFloat("ZZ_RoundStart", 0)
 		SetGlobalFloat("ZZ_ExtractETA", 0)
 		SetGlobalFloat("ZZ_ExtractDeadline", 0)
 
 		if self.OperationFailed then
-			PrintMessage(HUD_PRINTTALK, self.TimeUp and "Z-Zombies failed. Time ran out." or "Z-Zombies failed. No survivors left.")
-		elseif (self.Extracted or 0) > 0 then
-			PrintMessage(HUD_PRINTTALK, "Z-Zombies complete. " .. self.Extracted .. " survivor(s) extracted.")
+			PrintMessage(HUD_PRINTTALK, self.TimeUp and "Zombie Survival failed. Nobody made it out." or "Zombie Survival failed. No survivors left.")
+		elseif self.Rescued then
+			PrintMessage(HUD_PRINTTALK, "Zombie Survival complete. The National Guard rescued " .. self.Extracted .. " survivor(s).")
 		else
-			PrintMessage(HUD_PRINTTALK, "Z-Zombies complete. You survived all 3 phases.")
+			PrintMessage(HUD_PRINTTALK, "Zombie Survival complete. " .. (self.Extracted or 0) .. " survivor(s) extracted.")
 		end
 	end)
 
 	if not ok then
-		print("[Z-Zombies] EndRound cleanup error: " .. tostring(err))
+		print("[Zombie Survival] EndRound cleanup error: " .. tostring(err))
 	end
 end
 
@@ -988,36 +1131,24 @@ function MODE:CanLaunch()
 	return activePlayers >= 2
 end
 
-local function Reply(ply, msg)
-	if IsValid(ply) then ply:ChatPrint(msg) else print(msg) end
+-- Admin tools. These are ULX commands (libraries/sh_ulxcommands.lua):
+--   !zzarrival     brings the National Guard in now
+--   !zztestguard   runs the National Guard arrival with you in it
+--   !zzspawn [n]   spawns n zombies around the players
+--   !zzmaxzombies  sets the most zombies alive at once
+MODE.Admin = {}
+
+function MODE.Admin.Arrival(ply)
+	if not ModeActive() or zb.ROUND_STATE ~= 1 then return false, "No Zombie Survival round is running." end
+	if MODE.GuardPrepared then return false, "The National Guard is already on the way." end
+	SetGlobalFloat("ZZ_ExtractETA", CurTime() + MODE.GuardPreroll + 3)
+	return true
 end
 
--- Testing helper: clears the running phase (or skips the cooldown) right now.
-concommand.Add("zzombies_skipphase", function(ply)
-	if IsValid(ply) and not ply:IsAdmin() then return end
-
-	if not ModeActive() or zb.ROUND_STATE ~= 1 then
-		Reply(ply, "Z-Zombies: no phase is running.")
-		return
-	end
-
-	if GetGlobalFloat("ZZ_CooldownEnd", 0) > 0 then
-		SetGlobalFloat("ZZ_CooldownEnd", CurTime())
-	else
-		MODE.SkipPhase = true
-	end
-end)
-
--- Admin test: runs the whole National Guard arrival right now, with you as one of the guard
--- (you are removed from play first if you are alive). Needs a Z-Zombies round to be running.
--- Intro, helicopter and spawn happen about 2.5, 2.5 and 12.5 seconds from now.
-concommand.Add("zzombies_testguard", function(ply)
-	if IsValid(ply) and not ply:IsAdmin() then return end
-
-	if not ModeActive() or zb.ROUND_STATE ~= 1 then
-		Reply(ply, "Z-Zombies: start a Z-Zombies round first.")
-		return
-	end
+-- Runs the whole National Guard arrival right now, with the caller as one of the guard
+-- (removed from play first if alive).
+function MODE.Admin.TestGuard(ply)
+	if not ModeActive() or zb.ROUND_STATE ~= 1 then return false, "Start a Zombie Survival round first." end
 
 	MODE.GuardPrepared = false
 	MODE.GuardAnnounced = false
@@ -1026,12 +1157,29 @@ concommand.Add("zzombies_testguard", function(ply)
 	MODE.TestCaller = IsValid(ply) and ply or nil
 
 	local eta = CurTime() + MODE.GuardPreroll + 0.5
-
 	MODE.TestGuardUntil = eta + MODE.GuardIntroDuration + 20
 
 	SetGlobalFloat("ZZ_ExtractDeadline", 0)
 	SetGlobalFloat("ZZ_ExtractETA", eta)
+	return true
+end
 
-	Reply(ply, "Z-Zombies: testing the National Guard arrival.")
-end)
+function MODE.Admin.Spawn(ply, count)
+	if not ModeActive() or zb.ROUND_STATE ~= 1 then return false, "No Zombie Survival round is running." end
+	local targets = ZombieTargets()
+	if #targets == 0 then return false, "Nobody is alive to spawn zombies around." end
+	MODE.ZombieSpots = MODE.ZombieSpots or BuildSpawnSpots()
+	local spawned = 0
+	for _ = 1, math.Clamp(count or 1, 1, 30) do
+		local pos = FindZombieSpot(MODE, targets)
+		if not pos then break end
+		if SpawnZombie(MODE, pos, 1, targets) then spawned = spawned + 1 end
+	end
+	if spawned == 0 then return false, "No free zombie spot right now." end
+	return true, spawned
+end
 
+function MODE.Admin.SetMax(ply, amount)
+	zombieCapConVar:SetInt(amount)
+	return true
+end

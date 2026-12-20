@@ -632,6 +632,7 @@ if CLIENT then
             ["hl2tdm"] = true, ["zzombies"] = true, ["president"] = true,
             ["vip"] = true, ["juggernaut"] = true, ["framed"] = true,
             ["superfighters"] = true, ["jailbird"] = true,
+            ["soe"] = true, ["gunfreezone"] = true, ["hmcd_framed"] = true,
         }
 
         function frame:RebuildModes()
