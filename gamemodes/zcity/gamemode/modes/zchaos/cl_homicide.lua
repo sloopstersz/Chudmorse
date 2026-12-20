@@ -206,22 +206,22 @@ surface.CreateFont("ZB_HomicideHumongous", {
 MODE.TypeObjectives = {}
 MODE.TypeObjectives.chaos_standard = {
 	traitor = {
-		objective = "You Hate Christmas. You believe the only way to end christmas is to kill everyone.",
-		name = "a Grinch",
+		objective = "You are the better Chud. Prove it by killing everyone.",
+		name = "a Evil Chud",
 		color1 = Color(190,0,0),
 		color2 = Color(190,0,0)
 	},
 
 	gunner = {
-		objective = "You were assigned by Santa. Protect the Innocent Chuds.",
-		name = "an Elf",
+		objective = "You own a gun. Protect the Innocent Chuds.",
+		name = "a Gun Owning Chud",
 		color1 = Color(158,0,190),
 		color2 = Color(158,0,190)
 	},
 
 	innocent = {
-		objective = "You are a chud that loves Christmas, Do whatever and survive the Grinch.",
-		name = "a Jolly Chud",
+		objective = "You are a chud, Do whatever and survive the Evil Chud.",
+		name = "a Chud",
 		color1 = Color(0,120,190)
 	},
 }

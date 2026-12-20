@@ -75,6 +75,20 @@ function ENT:TakeItem( ply, itemID ) --| Хватай бесплатно
     local item = self.Loot[itemID]
     local spawnFunctions = ZBox.LootSystem.spawnFunctions or {}
     if item then
+        -- fakeouts are just a tease: taking one does nothing
+        if ChudSkins and ChudSkins.CrateFakeouts and ChudSkins.CrateFakeouts[item.class] then
+            self.Loot[itemID] = nil
+            if ChudSkins.OnFakeoutTaken then ChudSkins.OnFakeoutTaken(ply, item.class) end
+            return
+        end
+
+        if item.class == "ent_chud_coin_jackpot" then
+            if ChudSkins and ChudSkins.StartJackpot and ChudSkins.StartJackpot(ply) then
+                self.Loot[itemID] = nil
+            end
+            return
+        end
+
         loottypes[ "entity" ]( self, ply, item.class, spawnFunctions[ item.class ], item.entData )
         self.Loot[itemID] = nil
         item = nil
@@ -132,6 +146,14 @@ end)
 local SendLootTable = ZBox.LootSystem.SendLootTable
 
 function ENT:OpenContainer( ply ) --| Открываем контейнер игроку.
+    -- Chud Shop Token + fakeouts: rolled once per crate, with the opener's chances
+    if not self.JackpotRollComplete and ChudSkins and ChudSkins.RollCrateExtras then
+        self.JackpotRollComplete = true
+        for _, class in ipairs(ChudSkins.RollCrateExtras(ply)) do
+            self.Loot[#self.Loot + 1] = {class = class}
+        end
+    end
+
     local OptimizedTable = {} --| Создаем пустую таблицу для отправки клиенту.
     for k, data in pairs( self.Loot ) do --| Запись в таблицу.
         OptimizedTable[ k ] = { class = data.class }
@@ -170,4 +192,4 @@ function ENT:Think()
 
     self:NextThink( CurTime() + 60 )
     return true
-end
+end

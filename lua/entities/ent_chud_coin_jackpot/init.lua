@@ -20,5 +20,7 @@ function ENT:Use(activator)
     if not ChudSkins or not ChudSkins.StartJackpot then return end
     if not ChudSkins.StartJackpot(activator) then return end
 
+    self:EmitSound("buttons/button17.wav")
+
     self:Remove()
 end

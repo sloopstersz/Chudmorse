@@ -55,8 +55,8 @@ function MODE:HUDPaint()
         draw.SimpleText(text, font, x, y, color, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
     end
     Line("JUGGERNAUT", "ZB_HomicideHeader", h * 0.15, 0, -1, false)
-    Line(juggernaut and "You are the Grinch" or "You are a Elf",
+    Line(juggernaut and "You are the Juggernaut" or "You are a Survivor",
         "ZB_HomicideMediumLarge", h * 0.5, 0.6, 1, true)
-    Line(juggernaut and "Hunt them down. Leave no one standing. End Christmas." or "Stay together. Take down the Grinch.",
+    Line(juggernaut and "Hunt them down. Leave no one standing." or "Stay together. Take down the Juggernaut.",
         "ZB_HomicideMedium", h * 0.85, 1.2, -1, false)
 end

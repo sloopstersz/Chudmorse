@@ -30,6 +30,11 @@ SWEP.HoldAng = Angle(0, 0, 0)
 SWEP.modelscale2 = 1.15
 -- its camera bone swings a lot (it drove the addon's own view): don't shake the player's view with it
 SWEP.ViewPunchDiv = 1e9
+-- every Micro-HID sound carries like a gunshot: SNDLVL_GUNFIRE, sent to all players, and while it's making noise its
+-- holder is added to everyone's PVS so the client-side charge/fire/wind-down audio plays for the whole map
+SWEP.HIDSoundLevel = 140
+SWEP.HIDFadeNear = 600 -- client 3D audio: full volume up to here (units)
+SWEP.HIDFadeFar = 30000
 -- slung on the back while put away
 SWEP.DrawOnBack = true
 -- spine bone space: x up the spine, y left, +z out of the BACK (the first guess had it on the chest);
@@ -96,7 +101,7 @@ function SWEP:DeployAdd(owner)
 	self.StandbyTime = 0
 	self.NextTickAt = CurTime()
 	self:PlayAnim(first and "pickup" or "draw")
-	self:EmitSound(first and "scpslhid/5474.wav" or "scpslhid/4875.wav", 65, 100, 1, CHAN_ITEM)
+	self:LoudSound(first and "scpslhid/5474.wav" or "scpslhid/4875.wav", 5)
 end
 
 function SWEP:HolsterAdd()
@@ -114,6 +119,40 @@ end
 
 function SWEP:OnDrop()
 	if SERVER then self:SetPhase(0) self:SetWindup(0) end
+end
+
+-- server only, outside prediction (so the holder hears it too), to every player on the map
+function SWEP:LoudSound(snd, keepLoud)
+	if CLIENT then return end
+	self.LoudUntil = math.max(self.LoudUntil or 0, CurTime() + (keepLoud or 3))
+	timer.Simple(0, function()
+		if not IsValid(self) then return end
+		local rf = RecipientFilter()
+		rf:AddAllPlayers()
+		self:EmitSound(snd, self.HIDSoundLevel, 100, 1, CHAN_STATIC, 0, 0, rf)
+	end)
+end
+
+if SERVER then
+	CHUD_SCPSL = CHUD_SCPSL or {}
+	CHUD_SCPSL.HIDs = CHUD_SCPSL.HIDs or setmetatable({}, {__mode = "k"})
+	hook.Add("OnEntityCreated", "ChudHIDTrack", function(ent)
+		if IsValid(ent) and ent:GetClass() == "weapon_scpslmicrohid" then CHUD_SCPSL.HIDs[ent] = true end
+	end)
+	-- a HID that's charging, firing, winding down or just made a sound: its holder is sent to everyone
+	hook.Add("SetupPlayerVisibility", "ChudHIDLoud", function(ply)
+		local now = CurTime()
+		for w in pairs(CHUD_SCPSL.HIDs) do
+			if IsValid(w) then
+				local owner = w:GetOwner()
+				if IsValid(owner) and (w:GetPhase() ~= 0 or now < (w.LoudUntil or 0)) and owner ~= ply then
+					AddOriginToPVS(owner:GetPos())
+				end
+			else
+				CHUD_SCPSL.HIDs[w] = nil
+			end
+		end
+	end)
 end
 
 if SERVER then
@@ -167,7 +206,7 @@ if SERVER then
 	function SWEP:StartInspect()
 		if self:GetPhase() ~= 0 or self:GetAnimationName() ~= "idle" then return end
 		self:Animate("inspect")
-		self:EmitSound("scpslhid/5417.wav", 60, 100, 1, CHAN_ITEM)
+		self:LoudSound("scpslhid/5417.wav", 8)
 	end
 
 	function SWEP:SetNativePhase(phase)
@@ -175,6 +214,7 @@ if SERVER then
 		local old = self:GetPhase()
 		self:SetPhase(phase)
 		self:SetPhaseAt(CurTime())
+		self.LoudUntil = math.max(self.LoudUntil or 0, CurTime() + 6) -- the wind-down clip is ~5 s
 		if phase == 1 then
 			self:Animate("chargeup_begin")
 		elseif phase == 4 then
@@ -203,7 +243,7 @@ if SERVER then
 		self:SetEnergy(math.max(0, self:GetEnergy() - 0.25))
 		self:SetNativePhase(2)
 		self:Animate("overcharge")
-		self:EmitSound("scpslhid/5033.wav", 100, 100, 1, CHAN_STATIC)
+		self:LoudSound("scpslhid/5033.wav", 5)
 		local owner = self:GetOwner()
 		local origin = IsValid(owner) and owner:WorldSpaceCenter() or self:GetPos()
 		-- native overload: 125 damage within 10 m

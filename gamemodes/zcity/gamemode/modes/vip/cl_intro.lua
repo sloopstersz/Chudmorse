@@ -78,11 +78,11 @@ function MODE:DrawDeploymentIntro()
     local fadeIn = math.Clamp(elapsed / 1.25, 0, 1)
     local fadeOut = math.Clamp((duration - elapsed) / 4, 0, 1)
     local attacker = role == "Attacker"
-    local label = role == "VIP" and "YOU ARE SANTA CLAUS" or attacker and "YOU ARE A GRINCH SUPPORTER" or "YOU ARE AN ELF DEFENDER"
+    local label = role == "VIP" and "YOU ARE THE VIP" or attacker and "YOU ARE AN ANGRY CHUD" or "YOU ARE SWAT"
     local color = attacker and Color(190, 35, 35) or Color(60, 130, 255)
     local objective = role == "VIP" and "Reach all three marked locations."
-        or attacker and "Stop Santa from completing the route."
-        or "Protect Santa through all three locations."
+        or attacker and "Stop the VIP from completing the route."
+        or "Protect the VIP through all three locations."
     surface.SetDrawColor(0, 0, 0, 190 * fadeOut)
     surface.DrawRect(0, 0, sw, sh)
     local function Line(text, font, y, tint, delay, direction)
