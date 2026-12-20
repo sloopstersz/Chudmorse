@@ -21,9 +21,7 @@ util.AddNetworkString("ChudSkins.Sync")
 util.AddNetworkString("ChudSkins.Action")
 
 -- Chud Shop Token + fakeouts
-resource.AddFile("materials/chudmorse/fakeouts/realshop.vmt")
-resource.AddFile("materials/chud/realshop.vtf")
-for _, png in ipairs({"didicamel", "fort", "chuddy", "skelle", "car", "jerry"}) do
+for _, png in ipairs({"realshop", "didicamel", "fort", "chuddy", "skelle", "car", "jerry"}) do
     resource.AddSingleFile("materials/chud/" .. png .. ".png")
 end
 resource.AddFile("sound/rem_chudtoken.mp3")
@@ -37,12 +35,13 @@ local JACKPOT_TIME = 30
 -- Token / fakeout chances. "1 in X" per container opened.
 -- Set with the ulx commands; saved to data/chudmorse/token_chances.json so
 -- they stay after map changes and restarts.
--- The special player gets the normal chances unless a special chance is set.
+-- Any player can get their own chances (by SteamID); anything not set for
+-- them follows the normal chance.
 ------------------------------------------------------------------------
 ChudSkins.SpecialSteamID = "STEAM_0:0:565787271"
 ChudSkins.MaxChance = 1000000
 local CHANCE_FILE = "chudmorse/token_chances.json"
-local chances = {normal = {}, special = {}}
+local chances = {normal = {}, players = {}}
 
 -- Every chance item in a fixed order: {class, alias, name, default}
 function ChudSkins.ChanceList()
@@ -70,21 +69,31 @@ local function DefaultChance(class)
     return f and f.chance or ChudSkins.MaxChance
 end
 
-function ChudSkins.IsSpecialPlayer(ply)
-    return IsValid(ply) and ply:IsPlayer() and ply:SteamID() == ChudSkins.SpecialSteamID
-end
-
 function ChudSkins.GetNormalChance(class)
     return chances.normal[class] or DefaultChance(class)
 end
 
 -- nil = follows the normal chance
+function ChudSkins.GetPlayerChance(steamid, class)
+    local own = chances.players[steamid]
+    return own and own[class]
+end
+
+-- {steamid = {class = chance}} for every player with their own chances
+function ChudSkins.GetPlayerChances()
+    return chances.players
+end
+
+-- kept for older callers: the special player's own chance
 function ChudSkins.GetSpecialChance(class)
-    return chances.special[class]
+    return ChudSkins.GetPlayerChance(ChudSkins.SpecialSteamID, class)
 end
 
 function ChudSkins.GetChance(class, ply)
-    if ChudSkins.IsSpecialPlayer(ply) and chances.special[class] then return chances.special[class] end
+    if IsValid(ply) and ply:IsPlayer() then
+        local own = ChudSkins.GetPlayerChance(ply:SteamID(), class)
+        if own then return own end
+    end
     return ChudSkins.GetNormalChance(class)
 end
 
@@ -97,24 +106,57 @@ local function LoadChances()
     local raw = file.Read(CHANCE_FILE, "DATA")
     local data = raw and util.JSONToTable(raw)
     if not istable(data) then return end
-    for _, realm in ipairs({"normal", "special"}) do
-        chances[realm] = {}
-        for class, value in pairs(istable(data[realm]) and data[realm] or {}) do
+
+    local function CleanList(list)
+        local out = {}
+        for class, value in pairs(istable(list) and list or {}) do
             value = tonumber(value)
             if value and ChudSkins.ResolveChanceItem(class) then
-                chances[realm][class] = math.Clamp(math.floor(value), 1, ChudSkins.MaxChance)
+                out[class] = math.Clamp(math.floor(value), 1, ChudSkins.MaxChance)
             end
         end
+        return out
+    end
+
+    chances.normal = CleanList(data.normal)
+    chances.players = {}
+    for steamid, list in pairs(istable(data.players) and data.players or {}) do
+        local clean = CleanList(list)
+        if next(clean) then chances.players[steamid] = clean end
+    end
+    -- older saves had one "special" list for STEAM_0:0:565787271
+    if istable(data.special) and not chances.players[ChudSkins.SpecialSteamID] then
+        local clean = CleanList(data.special)
+        if next(clean) then chances.players[ChudSkins.SpecialSteamID] = clean end
     end
 end
 LoadChances()
 
--- value: 1..MaxChance. 0 / nil = back to default (normal) or back to "same as normal" (special).
-function ChudSkins.SetChance(class, value, special)
+local function CleanValue(value)
     value = tonumber(value)
-    if value and value < 1 then value = nil end
-    if value then value = math.Clamp(math.floor(value), 1, ChudSkins.MaxChance) end
-    chances[special and "special" or "normal"][class] = value
+    if not value or value < 1 then return nil end
+    return math.Clamp(math.floor(value), 1, ChudSkins.MaxChance)
+end
+
+-- value: 1..MaxChance. 0 / nil = back to the default chance.
+-- (third arg true = the special player, for older callers)
+function ChudSkins.SetChance(class, value, special)
+    if special then return ChudSkins.SetPlayerChance(ChudSkins.SpecialSteamID, class, value) end
+    chances.normal[class] = CleanValue(value)
+    SaveChances()
+end
+
+-- One player's own chance. 0 / nil = back to the normal chance.
+function ChudSkins.SetPlayerChance(steamid, class, value)
+    local own = chances.players[steamid] or {}
+    own[class] = CleanValue(value)
+    chances.players[steamid] = next(own) and own or nil
+    SaveChances()
+end
+
+-- Wipes every own chance a player has (back to normal for everything).
+function ChudSkins.ClearPlayerChances(steamid)
+    chances.players[steamid] = nil
     SaveChances()
 end
 
