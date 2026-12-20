@@ -173,7 +173,7 @@ function NextRound(round, direct)
 end
 
 function zb:PreRound()
-	if ((((zb.Roundscount or 0) > 15) and !GetConVar("zb_dev"):GetBool()) or ( (player.GetCount() > 1) and zb.ROUND_STATE == 0 and zb.CheckRTVVotes() )) and !(zb.RoundsLeft and zb.CROUND == "cstrike") then
+	if ((((zb.Roundscount or 0) > 15) and !GetConVar("zb_dev"):GetBool()) or ( (player.GetCount() > 1) and zb.ROUND_STATE == 0 and zb.CheckRTVVotes() )) then
 		zb.StartRTV(20)
 		zb.ROUND_STATE = 0
 		return
@@ -244,7 +244,12 @@ zb.ROUND_TIME = zb.ROUND_TIME or 300
 
 function zb:ShouldRoundEnd()
 	local time = zb.ROUND_TIME
-	local shouldroundend = CurrentRound():ShouldRoundEnd()
+	local ok, shouldroundend = pcall(CurrentRound().ShouldRoundEnd, CurrentRound())
+	if not ok and (zb.ShouldRoundEndErrorAt or 0) < CurTime() then
+		zb.ShouldRoundEndErrorAt = CurTime() + 60
+		ErrorNoHalt("[round system] " .. tostring(zb.CROUND) .. " ShouldRoundEnd failed: " .. tostring(shouldroundend) .. "\n")
+	end
+	if not ok then shouldroundend = nil end -- fall back to the round time limit
 	if shouldroundend ~= false then
 		local boringround = (zb.ROUND_START + time) < CurTime()
 
@@ -334,14 +339,27 @@ hook.Add("PlayerInitialSpawn", "zb_SendRoundInfo", function(ply)
 end)
 
 util.AddNetworkString("RoundInfo")
+
+local zbStepErrorAt = {}
+function ZB_SafeStep(name, func)
+	local ok, err = xpcall(func, debug.traceback, zb)
+	if ok then return end
+	if (zbStepErrorAt[name] or 0) < CurTime() then
+		zbStepErrorAt[name] = CurTime() + 60
+		ErrorNoHalt("[round system] " .. name .. " failed (" .. tostring(zb.CROUND) .. "): " .. tostring(err) .. "\n")
+	end
+end
+
 function zb:Think(time)
 	if (zb.thinkTime or CurTime()) > time then return end
 	zb.thinkTime = time + 1
 	-- CO-OP is changing map or voting on the next chapter: hold the round system.
 	if zb.ROUND_STATE == 3 and zb.CoopCampaign and zb.CoopCampaign.Advancing then return end
-	zb:PreRound()
-	zb:RoundThink()
-	zb:EndRoundThink()
+	-- Each step runs on its own: an error in one mode's RoundThink / ShouldRoundEnd used to stop the
+	-- round from ever ending (seen on the dedicated server). The error is still printed, once a minute.
+	ZB_SafeStep("PreRound", zb.PreRound)
+	ZB_SafeStep("RoundThink", zb.RoundThink)
+	ZB_SafeStep("EndRoundThink", zb.EndRoundThink)
 end
 
 timer.Create("zb-think", 1, 0, function() zb:Think(CurTime()) end)
