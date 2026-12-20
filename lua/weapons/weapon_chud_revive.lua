@@ -1,11 +1,20 @@
 if SERVER then AddCSLuaFile() end
--- Revive syringe: gets a downed teammate (unconscious, heart stopped or dying) back on their feet.
+-- Revive syringe: gets a downed player (unconscious, heart stopped or dying) back on their feet.
+-- Works on anyone who's down but you, in every mode (Homicide has no teams); only the wording says
+-- "teammate" in CO-OP.
 -- Same EFT injector, NMRIH draw/idle and hold-to-inject as the adrenaline (ported from LAMENT's weapon_adrenaline),
 -- on Chudmorse's medical tpik base. CO-OP medics spawn with it, 1 use (sh_rebel.lua).
 -- Only works on someone else (RMB). Brings them all the way back: wounds, bleeding, broken bones, blood and organs are all healed.
 SWEP.Base = "weapon_tpik_med_base"
 SWEP.PrintName = "Revive Syringe"
-SWEP.Instructions = "A heavy dose of stimulants for a teammate who is down: unconscious, in cardiac arrest or dying. Brings them all the way back: wakes them, restarts the heart and heals every wound, broken bone and lost blood.\n\nHold RMB on a downed teammate to inject. Let go early to stop."
+SWEP.Instructions = "A heavy dose of stimulants for someone who is down or dead: knocked down, unconscious, in cardiac arrest, dying, or already a corpse. Brings them all the way back: wakes them (or brings the dead back in their own body, with what they carried), restarts the heart and heals every wound, broken bone and lost blood.\n\nHold RMB on them to inject. Let go early to stop. Doesn't work on yourself."
+
+-- "a downed teammate" in CO-OP, "someone who's down" in every other mode
+local function DownedWord()
+	local round = CurrentRound and CurrentRound()
+	if istable(round) and round.name == "coop" then return "a downed or dead teammate" end
+	return "someone who's down or dead"
+end
 SWEP.Category = "ZCity Medicine"
 SWEP.Spawnable = true
 SWEP.AdminOnly = false
@@ -115,6 +124,9 @@ SWEP.showstats = false
 SWEP.FallSnd = ""
 
 SWEP.HoldType = "slam"
+
+-- play the Tarkov injection on someone else too (the med base hides it by default)
+SWEP.ShowAnimHealingOthers = true
 
 -- swap the animated model per anim: EFT injector rig for "use", syringe rig + injector prop otherwise
 function SWEP:SetInjectorAnimModel(anim)
@@ -228,13 +240,10 @@ if CLIENT then
 		return self.BaseClass.DrawWorldModel2(self, prepareOnly)
 	end
 
-	-- injecting someone else: the left hand isn't animated, so the cap disappears as it comes off
-	local INJ_CAP_OFF = 15 / 60 -- cycle where the cap starts sliding off in the EFT "use" anim
+	-- no cap on the injector during the Tarkov animation
 	local capBones = { "bone_item_syringe_cap" }
 	function SWEP:GetHideMeshBones()
-		if self.anim == "use" and self:GetHealingOther() and (self:GetInjectorCycleAt(CurTime())) >= INJ_CAP_OFF then
-			return capBones
-		end
+		if self.WorldModelReal == self.InjectorUseModel then return capBones end
 	end
 
 	function SWEP:DrawPostWorldModel()
@@ -499,7 +508,7 @@ if CLIENT then
 		local base = weapons.GetStored(self.Base)
 		if base and base.DrawHUD then base.DrawHUD(self) end
 		local x, y = ScrW() / 2, ScrH() - 90 -- bottom of the screen
-		local text = "Revive syringe: " .. self:GetNWInt("ReviveUses", 1) .. " left - hold RMB on a downed teammate"
+		local text = "Revive syringe: " .. self:GetNWInt("ReviveUses", 1) .. " left - hold RMB on " .. DownedWord()
 		draw.SimpleText(text, "HomigradFont", x + 2, y + 2, color_black, TEXT_ALIGN_CENTER)
 		draw.SimpleText(text, "HomigradFont", x, y, color_white, TEXT_ALIGN_CENTER)
 	end
@@ -507,6 +516,9 @@ end
 
 if SERVER then
 	local REACH = 220 -- how far the patient may be when the dose lands
+	-- how far you can aim at the patient: far enough to reach someone lying at your feet while standing
+	-- (hg.eyeTrace's default 60 units falls short of a body on the floor)
+	local AIM_DIST = 110
 
 	-- shown as a thought; falls back to a notification for players who turned thoughts off
 	local function SayThought(ply, msg, key)
@@ -518,9 +530,75 @@ if SERVER then
 		end
 	end
 
-	local function IsDown(org)
+	-- down = knocked over into a ragdoll, or the organism says they're out / dying
+	local function IsDown(org, ply)
 		if not org or not org.alive then return false end
+		if IsValid(ply) and IsValid(ply.FakeRagdoll) then return true end
 		return org.otrub or org.needotrub or org.incapacitated or org.heartstop or org.fibrillation or org.deathStateEnd ~= nil or org.deathStateKilled
+	end
+
+	-- the dead player a corpse belongs to (their death ragdoll)
+	local function CorpseOwner(ent)
+		if not IsValid(ent) or not ent:IsRagdoll() then return end
+		for _, ply in player.Iterator() do
+			if not ply:Alive() and (ply.RagdollDeath == ent or ply:GetNWEntity("RagdollDeath") == ent) then return ply end
+		end
+	end
+
+	-- Back from the dead, the same way as the admin "Respawn Player": respawned into their own body
+	-- with what it carried, then they get up where they died. A fresh spawn is fully healed.
+	local function ReviveDead(ply, body)
+		local team = ply:Team()
+		ply.gottarespawn = true
+		ply.CoopPossessing = true -- CO-OP: don't move them to the spawn or hand out new gear
+		ply:Spawn()
+		ply.CoopPossessing = nil
+		if team ~= TEAM_SPECTATOR and team ~= 1001 then ply:SetTeam(team) end
+
+		timer.Simple(0.1, function()
+			if not IsValid(ply) or not ply:Alive() or not IsValid(body) then return end
+			local inv = table.Copy(body.inventory or {})
+			inv.Weapons, inv.Ammo = inv.Weapons or {}, inv.Ammo or {}
+			inv.Armor, inv.Attachments = inv.Armor or {}, inv.Attachments or {}
+			ply.inventory = inv
+			ply:SetNetVar("Inventory", inv)
+			ply:SetNetVar("Armor", body:GetNetVar("Armor", {}))
+			ply:SetNetVar("HideArmorRender", body:GetNetVar("HideArmorRender", false))
+			body:SetNetVar("Armor", {})
+			body:SetNetVar("HideArmorRender", false)
+			for _, wep in pairs(inv.Weapons) do
+				if wep ~= true and IsValid(wep) then
+					wep:SetParent(ply)
+					wep:SetOwner(ply)
+					wep:Use(ply)
+				end
+			end
+			for ammo, amount in pairs(inv.Ammo) do ply:SetAmmo(amount, ammo) end
+			ply:Give("weapon_hands_sh")
+			-- the corpse's own dead organism goes; taking the body over gives it the living one
+			if hg.organism and hg.organism.Remove then hg.organism.Remove(body) end
+			hg.Fake(ply, body)
+			if hg.LightStunPlayer then hg.LightStunPlayer(ply) end
+
+			timer.Simple(0.1, function()
+				if not IsValid(ply) or not IsValid(body) then return end
+				if body.CurAppearance and hg.Appearance then
+					local color = body:GetNWVector("PlayerColor", vector_origin)
+					body.CurAppearance.AColor = Color(color[1] * 255, color[2] * 255, color[3] * 255)
+					ply:SetPlayerColor(color)
+					hg.Appearance.ForceApplyAppearance(ply, body.CurAppearance)
+				end
+				ply:SetModel(body:GetModel())
+			end)
+
+			ply:EmitSound("player/heartbeat1.wav", 70, 110)
+			for i = 1, 3 do
+				timer.Simple(1 + i * 0.75, function()
+					if IsValid(ply) and ply:Alive() and IsValid(ply.FakeRagdoll) and hg.FakeUp then hg.FakeUp(ply, true) end
+				end)
+			end
+		end)
+		return true
 	end
 
 	-- the living player behind whatever the needle points at (the player or their ragdoll)
@@ -574,18 +652,28 @@ if SERVER then
 		if not IsValid(owner) then return end
 		if (self.modeValues[1] or 0) <= 0 then return end
 
-		local tr = hg.eyeTrace(owner)
+		local tr = hg.eyeTrace(owner, AIM_DIST)
 		if not tr then return end
 
 		local ent = tr.Entity
-		if not IsValid(ent) then return end
+		local chr = IsValid(ent) and hg.GetCurrentCharacter(ent)
+		local patient, org
+		if IsValid(ent) and chr ~= hg.GetCurrentCharacter(owner) then patient, org = Patient(ent) end
+		self.reviveDead = nil
 
-		local chr = hg.GetCurrentCharacter(ent)
-		if chr == hg.GetCurrentCharacter(owner) then return end
+		-- a corpse: bring them back from the dead
+		local dead = not patient and CorpseOwner(ent)
+		if IsValid(dead) and dead ~= owner then
+			self.reviveDead = dead
+			self.healbuddy = ent
+			self:SetHealingOther(true)
+			self.setlh = false
+			self.healing = true
+			return
+		end
 
-		local patient, org = Patient(ent)
 		if not patient or patient == owner or not org then return end
-		if not IsDown(org) then
+		if not IsDown(org, patient) then
 			if (self.nextNotDown or 0) < CurTime() then
 				self.nextNotDown = CurTime() + 2
 				SayThought(owner, patient:Nick() .. " isn't down. I should save this.", "chud_revive_notdown")
@@ -607,12 +695,27 @@ if SERVER then
 		local owner = self:GetOwner()
 		if not IsValid(owner) then return end
 
+		-- a corpse: back from the dead
+		local dead = self.reviveDead
+		self.reviveDead = nil
+		if IsValid(dead) then
+			if dead:Alive() or not IsValid(ent) or dead == owner then return end
+			if ent:GetPos():DistToSqr(owner:GetPos()) > REACH * REACH then return end
+			if not ReviveDead(dead, ent) then return end
+			self:SetUses((self.modeValues[1] or 1) - 1)
+			if self.modeValues[1] <= 0 then
+				owner:SelectWeapon("weapon_hands_sh")
+				self:Remove()
+			end
+			return true
+		end
+
 		-- only ever someone else (Think calls Heal(owner) when there is no buddy)
 		local patient, org = Patient(ent)
 		if not patient or patient == owner or not org then return end
 		local body = IsValid(patient.FakeRagdoll) and patient.FakeRagdoll or patient
 		if body:GetPos():DistToSqr(owner:GetPos()) > REACH * REACH then return end
-		if not IsDown(org) then
+		if not IsDown(org, patient) then
 			SayThought(owner, patient:Nick() .. " got up on their own. I should save this.", "chud_revive_notdown")
 			return
 		end
@@ -640,12 +743,6 @@ if SERVER then
 				if IsValid(patient.FakeRagdoll) and hg.FakeUp then hg.FakeUp(patient, true) end
 			end)
 		end
-		SayThought(owner, "Got " .. patient:Nick() .. " back on their feet.", "chud_revive_done")
-		timer.Simple(1.5, function()
-			if IsValid(patient) and patient:Alive() and IsValid(owner) then
-				SayThought(patient, owner:Nick() .. " brought me back. I feel good as new.", "chud_revive_got")
-			end
-		end)
 
 		self:SetUses((self.modeValues[1] or 1) - 1)
 		if self.modeValues[1] <= 0 then

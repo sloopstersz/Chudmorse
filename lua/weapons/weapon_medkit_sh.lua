@@ -2,7 +2,7 @@ if SERVER then AddCSLuaFile() end
 SWEP.Base = "weapon_bandage_sh"
 SWEP.BandageTPIK = false -- keep the old (non-TPIK) bandage behaviour
 SWEP.PrintName = "Medkit"
-SWEP.Instructions = "A small bag containing medical supplies. Has bandages, painkillers, tourniquets and internal bleeding medicine. A necessary thing in hiking, military conditions and just a necessary thing in everyday life. RMB to apply on others, R to change use mode."
+SWEP.Instructions = "A small bag containing medical supplies. Has bandages, painkillers, tourniquets, internal bleeding medicine and a splint for a broken limb. A necessary thing in hiking, military conditions and just a necessary thing in everyday life. RMB to apply on others, R to change use mode."
 SWEP.Category = "ZCity Medicine"
 SWEP.Spawnable = true
 SWEP.Primary.Wait = 1
@@ -23,13 +23,14 @@ SWEP.SlotPos = 1
 SWEP.WorkWithFake = true
 SWEP.offsetVec = Vector(4, -0.5, -3)
 SWEP.offsetAng = Angle(-30, 20, 90)
-SWEP.modes = 5
+SWEP.modes = 6
 SWEP.modeNames = {
 	[1] = "bandaging",
 	[2] = "painkiller",
 	[3] = "tranexamic acid",
 	[4] = "tourniquet",
 	[5] = "decompression needle",
+	[6] = "splint",
 }
 SWEP.ofsV = Vector(-2,-10,8)
 SWEP.ofsA = Angle(90,-90,90)
@@ -42,6 +43,7 @@ function SWEP:InitializeAdd()
 		[3] = 10,
 		[4] = 1,
 		[5] = 1,
+		[6] = 1,
 	}
 end
 
@@ -51,6 +53,7 @@ SWEP.modeValuesdef = {
 	[3] = {10,true},
 	[4] = {1,true},
 	[5] = {1,false},
+	[6] = {1,false},
 }
 SWEP.ShouldDeleteOnFullUse = true
 
@@ -142,6 +145,18 @@ if SERVER then
 			self:Bandage(ent, bone)
 		elseif self.mode == 4 then
 			if self:Tourniquet(ent, bone) then self.modeValues[4] = 0 end
+		elseif self.mode == 6 then
+			-- same splint as weapon_splint: aimed limb, otherwise the worst broken one
+			if (self.modeValues[6] or 0) == 0 then return end
+			local sp = weapons.GetStored("weapon_splint")
+			if not sp or not sp.Splint then return end
+			self.SplintBrokenAt, self.SplintSetTo, self.SplintHealTime = sp.SplintBrokenAt, sp.SplintSetTo, sp.SplintHealTime
+			local limb = sp.FindSplintLimb(self, org, sp.GetTargetLimb(self, ent))
+			if not limb then
+				sp.SplintMessage(self, ent == hg.GetCurrentCharacter(owner) and "You have no broken limbs to splint." or "They have no broken limbs to splint.")
+				return
+			end
+			if sp.Splint(self, ent, limb) then self.modeValues[6] = 0 end
 		elseif self.mode == 5 then
 			//if ((org.lungsL[2] + org.lungsR[2]) / 2 >= 0.5) and not org.needle then
 				if self.modeValues[5] == 0 then return end
@@ -166,9 +181,9 @@ if SERVER then
 			//end
 		end
 
-		if self.modeValues[1] == 0 and self.modeValues[2] == 0 and self.modeValues[3] == 0 and self.modeValues[4] == 0 and self.modeValues[5] == 0 and self.ShouldDeleteOnFullUse then
+		if self.modeValues[1] == 0 and self.modeValues[2] == 0 and self.modeValues[3] == 0 and self.modeValues[4] == 0 and self.modeValues[5] == 0 and (self.modeValues[6] or 0) == 0 and self.ShouldDeleteOnFullUse then
 			owner:SelectWeapon("weapon_hands_sh")
 			self:Remove()
 		end
 	end
-end
+end

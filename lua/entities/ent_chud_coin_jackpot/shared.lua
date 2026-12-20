@@ -4,4 +4,4 @@ ENT.PrintName = "Chud Shop Token"
 ENT.Category = "Chudmorse"
 ENT.Spawnable = false
 ENT.Model = "models/Items/battery.mdl"
-ENT.IconOverride = "chudmorse/fakeouts/realshop"
+ENT.IconOverride = "chud/realshop.png"

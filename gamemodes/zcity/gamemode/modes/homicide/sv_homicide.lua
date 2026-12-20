@@ -91,6 +91,7 @@ MODE.LootTable = {
 		{6,"weapon_antidepressants"},
 		{5,"weapon_bloodbag"},
 		{4,"weapon_walkie_talkie"},
+		{3,"weapon_whatsapp_perfume"},
 		{3,"hg_flashlight"},
 		{3,"weapon_bigbandage_sh"},
 		{2,"weapon_medkit_sh"},

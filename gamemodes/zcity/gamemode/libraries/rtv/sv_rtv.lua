@@ -94,6 +94,7 @@ local blacklist = {
     ["gm_construct"] = true, ["gm_flatgrass"] = true, ["gm_altarskforest"] = true, ["gm_renostruct_v2"] = true,
     ["gm_renostruct_v2_night"] = true, ["gm_city_of_silence"] = true, ["ttt_hogwarts"] = true,
     ["hmcd_gonka"] = true, ["hmcd_bloodring"] = true,
+    ["credits"] = true, ["intro"] = true, -- HL2's credits / intro maps
 }
 
 local allowedPrefix = {

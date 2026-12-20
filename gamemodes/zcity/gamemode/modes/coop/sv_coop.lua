@@ -298,6 +298,15 @@ function MODE:GetTeamSpawn()
 end
 
 local clr_rebel, clr_medic, clr_grenadier = Color(255, 155, 0), Color(190, 0, 0), Color(190, 90, 0)
+
+-- Every CO-OP medic starts each map with a revive syringe (1 use), whatever their class (Rebel or
+-- Refugee) and also when their gear carried over from the last map.
+local function GiveReviveSyringe(ply)
+    if not IsValid(ply) or not ply:Alive() then return end
+    local syringe = ply:GetWeapon("weapon_chud_revive")
+    if not IsValid(syringe) then syringe = ply:Give("weapon_chud_revive") end
+    if IsValid(syringe) and syringe.SetUses then syringe:SetUses(1) end
+end
 function MODE:GiveEquipment()
     self.COOPPoints = zb.GetMapPoints("HMCD_COOP_SPAWN")
     timer.Simple(0, function()
@@ -383,6 +392,7 @@ function MODE:GiveEquipment()
                             ply:SetPlayerClass(savedPlayerClass or "Rebel", {bNoEquipment = true})
                         end
                         zb.GiveRole(ply, "Medic", clr_medic)
+                        GiveReviveSyringe(ply)
                     elseif savedSubClass == "grenadier" then
                         ply.subClass = "grenadier"
                         grenadierCount = grenadierCount + 1
@@ -492,6 +502,7 @@ function MODE:GiveDefaultEquipment(ply, playerClass, isGordon, medicCount, maxMe
 
         if isMedic then
             zb.GiveRole(ply, "Medic", clr_medic)
+            GiveReviveSyringe(ply)
         elseif isGrenadier then
             zb.GiveRole(ply, "Grenadier", clr_grenadier)
         elseif playerClass == "refugee" or playerClass == "citizen" then

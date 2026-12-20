@@ -211,9 +211,10 @@ end
 
 local function giveSubClassLoadout(ply, subClass)
     local cfg = rebel_subclasses[subClass] or rebel_subclasses["default"]
-    
-    cfg.give_fn(ply)
+
+    -- the syringe first, so a problem with the rest of the kit can't skip it
     GiveReviveSyringe(ply, subClass)
+    cfg.give_fn(ply)
 
     --;; Система случайного говна
     ply.armors = ply.armors or {}
