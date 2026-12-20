@@ -34,11 +34,17 @@ function MODE:Intermission()
 		ply:SetupTeam(0)
 	end
 
-	local rndpoints = zb.GetMapPoints("RandomSpawns")
-	zonepoint = table.Random(rndpoints)
+	-- maps without random spawn points used to error here and stall the round
+	local rndpoints = zb.GetMapPoints("RandomSpawns") or {}
+	local zonepoint = table.Random(rndpoints)
+	local zonepos = zonepoint and zonepoint.pos
+	if not zonepos then
+		local spawn = table.Random(ents.FindByClass("info_player_*"))
+		zonepos = IsValid(spawn) and spawn:GetPos() or vector_origin
+	end
 
 	net.Start("supfight_start")
-		net.WriteVector(zonepoint.pos)
+		net.WriteVector(zonepos)
 	net.Broadcast()
 end
 
@@ -64,7 +70,8 @@ function MODE:RoundStart()
 		ply.noSound = true
 		local hands = ply:Give("weapon_hands_sh")
 
-		local inv = ply:GetNetVar("Inventory")
+		local inv = ply:GetNetVar("Inventory") or {}
+		inv["Weapons"] = inv["Weapons"] or {}
 		inv["Weapons"]["hg_sling"] = true
 		ply:SetNetVar("Inventory",inv)
 

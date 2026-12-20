@@ -181,6 +181,7 @@ end
 
 if SERVER then
 	function SWEP:UseDurability(n)
+		if self.InfiniteDurability then return end -- Jailbird Arena
 		self:SetDurability(math.max(self:GetDurability() - n, 0))
 	end
 

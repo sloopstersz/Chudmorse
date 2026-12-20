@@ -371,6 +371,14 @@ MODE.Professions = {
 			--; It's a bad practice to give professions any weapons or tools
 		end,
 	},
+	["reporter"] = { -- from LAMENT
+		Name = "Reporter",
+		SpawnFunction = function(ply)
+			ply:Give("weapon_tpik_microphone")
+			hg.AddArmor(ply, "ent_armor_vest3")
+			hg.AddArmor(ply, "ent_armor_helmet3")
+		end,
+	},
 }
 --//
 
@@ -401,6 +409,9 @@ MODE.RoleChooseRoundTypes = {
 				Chance = 1,
 			},
 			["builder"] = {
+				Chance = 1,
+			},
+			["reporter"] = {
 				Chance = 1,
 			},
 		},

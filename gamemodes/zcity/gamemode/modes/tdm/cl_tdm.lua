@@ -28,9 +28,14 @@ local teams = {
 	},
 }
 
+-- modes that use the TDM buy menu (Counter-Strike is built on TDM), and how long they freeze at round start
+local BUY_MODES = {tdm = true, cstrike = true}
+local FREEZE_TIME = {tdm = 35, cstrike = 15}
+
 hook.Add( "StartCommand", "TDM_DisallowMoveOrShoting", function( ply, mv )
 	--; BLYAT NY NAXUA PISAT VSE V ODNY LINIY BLYAAA
-	if zb.CROUND == "tdm" and (zb.ROUND_START or 0) + 35 > CurTime() then 
+	local freeze = FREEZE_TIME[zb.CROUND]
+	if freeze and (zb.ROUND_START or 0) + freeze > CurTime() then 
 		mv:RemoveKey(IN_ATTACK)
 		mv:RemoveKey(IN_ATTACK2)
 		mv:RemoveKey(IN_FORWARD)
@@ -124,6 +129,8 @@ end
 local CreateEndMenu
 
 net.Receive("tdm_roundend",function()
+    -- Counter-Strike (ported from LAMENT) uses Chudmorse's round summary, not the old scoreboard
+    if zb.CROUND == "cstrike" then return end
     CreateEndMenu()
 end)
 
@@ -426,7 +433,7 @@ local function tdm_attach_preview(StartTime)
 end
 
 local function OpenBuyMenu()
-	if zb.CROUND ~= "tdm" then return end
+	if not BUY_MODES[zb.CROUND] then return end
 
 	if IsValid(TDM_OpenedBuyMenu) then
 		TDM_OpenedBuyMenu:Remove()
@@ -519,7 +526,7 @@ local function OpenBuyMenu()
 end
 
 local function ToggleBuyMenu()
-	if zb.CROUND ~= "tdm" then
+	if not BUY_MODES[zb.CROUND] then
 		if IsValid(TDM_OpenedBuyMenu) then TDM_OpenedBuyMenu:Remove() end
 		return
 	end
@@ -534,7 +541,7 @@ local function ToggleBuyMenu()
 end
 
 hook.Add("PlayerBindPress", "TDM_ToggleBuyMenu", function(ply, bind, pressed)
-	if pressed and bind == "gm_showspare1" and zb.CROUND == "tdm" then
+	if pressed and bind == "gm_showspare1" and BUY_MODES[zb.CROUND] then
 		ToggleBuyMenu()
 		return true
 	end
@@ -555,7 +562,7 @@ hook.Add("Think", "TDM_BuyMenuAttachments", function()
 end)
 
 net.Receive("tdm_open_buymenu",function()
-	if zb.CROUND ~= "tdm" then return end
+	if not BUY_MODES[zb.CROUND] then return end
 	ToggleBuyMenu()
 end)
 TDM_OpenedBuyMenu = TDM_OpenedBuyMenu or nil

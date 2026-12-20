@@ -107,7 +107,8 @@ function MODE:Intermission()
     if zb.rtype == "bomb" then
         timer.Simple(3,function()
             local team_t = team.GetPlayers(0)
-            local ply = team_t[math.random(#team_t)]
+            local ply = team_t[math.random(math.max(#team_t, 1))]
+            if not IsValid(ply) then return end -- nobody on the terrorist side
             
             local ent = ents.Create("bomb")
             ent:SetPos(ply:EyePos())
@@ -118,11 +119,16 @@ function MODE:Intermission()
         end)
     elseif zb.rtype == "hostage" then
         timer.Simple(3,function()
-            local ent = ents.Create("prop_ragdoll")
             local team_t = team.GetPlayers(0)
-            local ply = team_t[math.random(#team_t)]
-			--ent:SetModel("models/humans/group01/"..(math.random(2) == 1 and "fe" or "").."male_0"..math.random(9)..".mdl")
-            ent:SetModel("models/player/hostage/hostage_0"..math.random(4)..".mdl")
+            local ply = team_t[math.random(math.max(#team_t, 1))]
+            if not IsValid(ply) then return end -- nobody on the terrorist side
+            local ent = ents.Create("prop_ragdoll")
+            -- the CS:S hostage needs Counter-Strike: Source mounted; fall back to an HL2 citizen
+            local mdl = "models/player/hostage/hostage_0"..math.random(4)..".mdl"
+            if not util.IsValidModel(mdl) then
+                mdl = "models/humans/group01/"..(math.random(2) == 1 and "fe" or "").."male_0"..math.random(6)..".mdl"
+            end
+            ent:SetModel(mdl)
             ent:SetPos(ply:GetPos())
             ent:Spawn()
             ent:SetCollisionGroup(COLLISION_GROUP_WEAPON)

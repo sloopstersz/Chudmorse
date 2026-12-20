@@ -94,7 +94,7 @@ net.Receive("dm_zone_burst", function()
 end)
 
 hook.Add("Think", "ZoneSoundThink", function()
-	if CurrentRound() and CurrentRound().name ~= "dm" then return end
+	if CurrentRound() and CurrentRound().name ~= "dm" and CurrentRound().base ~= "dm" then return end
 	local station = zb.SoundStation
 	if not IsValid(station) then return end
 	if deathmatch_nozone:GetBool() then return end
@@ -235,7 +235,7 @@ function MODE:HUDPaint()
                 }
         end
 
-        add("DeathMatch", "ZB_HomicideHeader", Color(255, 255, 255), sw * 0.5, sh * 0.1, "left", 0, 0.9)
+        add(zb.CROUND == "jailbird" and "Jailbird Arena" or "DeathMatch", "ZB_HomicideHeader", Color(255, 255, 255), sw * 0.5, sh * 0.1, "left", 0, 0.9)
         add("You are a " .. fighter.name, "ZB_HomicideMediumLarge", fighter.color1, sw * 0.5, sh * 0.5, "right", 0.7, 1.1)
         add(fighter.objective, "ZB_HomicideMedium", Color(255, 255, 255), sw * 0.5, sh * 0.9, "bottom", 1.4, 1.3, true)
 

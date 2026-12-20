@@ -30,10 +30,13 @@ local ZB_FORCED_MODE_POOL = {
         ["chudbeasts"] = true,
         ["turfwars"] = true,
         ["chaos"] = true,
-        ["hl2tdm"] = true
+        ["hl2tdm"] = true,
+        ["superfighters"] = true, -- Superfighters 3D
+        ["jailbird"] = true       -- Deathmatch: Jailbird Arena
 }
 local ZB_NO_BACK_TO_BACK_MODES = {
         ["dm"] = true,
+        ["jailbird"] = true,
         ["tdm"] = true,
         ["riot"] = true,
         ["juggernaut"] = true,

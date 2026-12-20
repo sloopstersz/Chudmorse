@@ -62,6 +62,8 @@ end
 zb.DisabledModes = {
 	framed = true,   -- Framed!
 	zzombies = true, -- Z-Zombies
+	cstrike = true,     -- Counter-Strike (dropped)
+	tdm_cstrike = true, -- its folder, so it doesn't load at all
 }
 
 local function InitMode()
