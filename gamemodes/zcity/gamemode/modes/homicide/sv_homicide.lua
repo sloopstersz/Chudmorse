@@ -98,6 +98,9 @@ MODE.LootTable = {
 
 		{1,"weapon_matches"},
 
+		{5,"weapon_tomato"},
+		{2,"weapon_ballin_pickup"},
+
 		{0.2,"weapon_morphine"},
 		{0.2,"weapon_mannitol"},
 		{0.5,"weapon_naloxone"},
@@ -114,6 +117,7 @@ MODE.LootTable = {
 	{20,{
 		{12,"weapon_hammer"},
 		{6,"weapon_brick"},
+		{5,"weapon_pw_newspaper"},
 		{10,"weapon_pocketknife"},
 
 		{4,"weapon_bat"},
@@ -213,10 +217,13 @@ MODE.LootTableStandard = {
 		{5,"weapon_bloodbag"},
 		{4,"hg_flashlight"},
 		{1,"weapon_matches"},--for dumbasses
+		{5,"weapon_tomato"},
+		{2,"weapon_ballin_pickup"},
 	}},
 	{35, {
 		{1,"weapon_hammer"},
 		{1,"weapon_brick"},
+		{0.8,"weapon_pw_newspaper"},
 		{1,"weapon_pocketknife"},
 		{0.32,"weapon_bat"},
 		{0.12,"weapon_metalbat"},
