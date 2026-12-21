@@ -80,3 +80,34 @@ concommand.Add("chud_tpik_check", function()
 		print("  " .. missing .. " animation(s) name a sequence this model doesn't have; those play the idle instead")
 	end
 end)
+
+-- Held-prop offsets for items that put a model in the hand (newspaper, ballin', brick...):
+--   chud_tpik_wpos x y z     SWEP.weaponPos
+--   chud_tpik_wang p y r     SWEP.weaponAng
+--   chud_tpik_wscale s       SWEP.modelscale
+local function reportW(wep)
+	local p, a = wep.weaponPos or vector_origin, wep.weaponAng or angle_zero
+	print(string.format("[chud_tpik] %s\nSWEP.weaponPos = Vector(%g, %g, %g)\nSWEP.weaponAng = Angle(%g, %g, %g)\nSWEP.modelscale = %g",
+		wep:GetClass(), p.x, p.y, p.z, a.p, a.y, a.r, wep.modelscale or 1))
+end
+
+concommand.Add("chud_tpik_wpos", function(_, _, args)
+	local wep = heldTPIK()
+	if not wep then return end
+	if #args >= 3 then wep.weaponPos = Vector(tonumber(args[1]) or 0, tonumber(args[2]) or 0, tonumber(args[3]) or 0) end
+	reportW(wep)
+end)
+
+concommand.Add("chud_tpik_wang", function(_, _, args)
+	local wep = heldTPIK()
+	if not wep then return end
+	if #args >= 3 then wep.weaponAng = Angle(tonumber(args[1]) or 0, tonumber(args[2]) or 0, tonumber(args[3]) or 0) end
+	reportW(wep)
+end)
+
+concommand.Add("chud_tpik_wscale", function(_, _, args)
+	local wep = heldTPIK()
+	if not wep then return end
+	if args[1] then wep.modelscale = tonumber(args[1]) or wep.modelscale end
+	reportW(wep)
+end)
