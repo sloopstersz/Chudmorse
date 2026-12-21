@@ -137,6 +137,7 @@ local function Say(rag, kind, level)
 	EvilCrawler.Scent.Frighten(rag:GetPos(), CRY_FEAR.radius, CRY_FEAR.time)
 	return line
 end
+Victim.Say = Say
 
 local function PhysOf(rag, bone)
 	local b = rag:LookupBone(bone)
@@ -573,6 +574,8 @@ local function Update(rag, now)
 			if npc:GetObserverTarget() ~= watch then npc:SpectateEntity(watch) end
 		end
 	end
+
+	if rag.EvilWeb then return end -- hanging in a cocoon: evil_crawler/sv_web.lua looks after it
 
 	local holder = rag.EvilCrawlerHolder
 	local held = IsValid(holder) and holder:GetVictim() == rag

@@ -140,6 +140,7 @@ end
 
 function ENT:WouldTake(ply)
 	return self:Wants(ply) and ply:Alive() and not ply.EvilCrawlerVictim and not EvilCrawler.Held(ply)
+		and not (EvilCrawler.Web and EvilCrawler.Web.Trapped(ply))
 end
 
 function ENT:CanAttack(ent)
@@ -252,6 +253,10 @@ end
 
 function ENT:Release()
 	local victim = self:GetVictim()
+	if self.Webbing then
+		self.Webbing = nil
+		if IsValid(victim) and EvilCrawler.Web then EvilCrawler.Web.Abort(victim) end
+	end
 	if IsValid(victim) and victim.EvilCrawlerVictim == self then victim.EvilCrawlerVictim = nil end
 	if IsValid(victim) and carrion[victim] and not self.Devoured then self.Leftover = victim end
 	if IsValid(victim) and not self.Devoured and victim.EvilCrawlerPlayer then self:LetGoOf(victim.EvilCrawlerPlayer) end
@@ -336,7 +341,7 @@ local function Fleshy(rag)
 end
 
 local function Rotting(rag)
-	if not IsValid(rag) or Victim.bodies[rag] or rag.EvilCrawlerVictim or rag.EvilDowned or EvilCrawler.Faker(rag) then return false end
+	if not IsValid(rag) or Victim.bodies[rag] or rag.EvilCrawlerVictim or rag.EvilDowned or rag.EvilWeb or rag.EvilWebbing or EvilCrawler.Faker(rag) then return false end
 	if not CurrentPart(rag) and not Partless(rag) then return false end
 	if EvilCrawler.Shared(rag) then return true end
 	local chest = Chest(rag)
@@ -762,14 +767,16 @@ end
 
 function ENT:StartDrag(now)
 	if self:Piloted() then
-		self:FeedHere(now)
+		if self:WebsIt(self:GetVictim()) then self:StartWeb(now) else self:FeedHere(now) end
 		return
 	end
 	self:GetVictim().EvilCrawlerVictim = self
 	self:SetAct(ACT_DRAG)
 	self:SetActStart(now)
 	self:SetState("drag")
+	self.LairForWeb = self:WebsIt(self:GetVictim())
 	self.Lair = self:FindLair()
+	self.LairForWeb = nil
 	self.ActDeadline = now + DRAG_TIME
 	self.BiteStage = nil
 	self.BitePart = nil
@@ -800,6 +807,7 @@ function ENT:FindLair(threat)
 			if self:Trace(threat, spot).Hit then score = score + OUT_OF_SIGHT end
 		end
 		if self:Trace(spot, spot + Vector(0, 0, 400)).Hit then score = score + 600 end
+		if not threat and self.LairForWeb and EvilCrawler.Web.Ceiling(spot, true) then score = score + 1500 end
 		for _, side in ipairs(SIDES) do
 			if self:Trace(spot, spot + side * 200).Hit then score = score + 150 end
 		end
@@ -1281,6 +1289,59 @@ function ENT:Feed(corpse, now)
 	end
 end
 
+-- Chudmorse: people it catches get wrapped and strung up instead of eaten (evil_crawler/sv_web.lua).
+-- Corpses it scavenged are still eaten.
+local WRAP_TIME = 4.5
+local HOIST_TIME = 4
+
+function ENT:WebsIt(victim)
+	local Web = EvilCrawler.Web
+	return Web and Web.Enabled() and IsValid(victim) and not carrion[victim] and not victim.EvilWeb
+		and victim:GetClass() == "prop_ragdoll"
+end
+
+function ENT:StartWeb(now)
+	local victim = self:GetVictim()
+	local Web = EvilCrawler.Web
+	victim.EvilCrawlerVictim = self
+	self.Webbing = { start = now, phase = "wrap", anchor = Web.Ceiling(self:GetPos()) or Web.Ceiling(victim:GetPos()) }
+	Web.Begin(victim, self)
+	self:SetState("feed")
+	self.Goal = nil
+end
+
+function ENT:Spin(victim, now)
+	local Web = EvilCrawler.Web
+	local w = self.Webbing
+	local t = now - w.start
+	if w.phase == "wrap" then
+		self:HoldCorpse(victim, self:HoldPoint(now, FrameTime()), 8, 1)
+		if not self.Webbing or self:GetVictim() ~= victim then return end
+		local k = math.Clamp(t / (WRAP_TIME / self:Wits()), 0, 1)
+		Web.Wrap(victim, k, self)
+		if k < 1 then return end
+		Web.Bind(victim)
+		if not w.anchor then
+			Web.Hang(victim, nil, self)
+			self:Webbed(victim, now)
+			return
+		end
+		Web.Shoot(victim, w.anchor)
+		w.phase, w.start = "hoist", now
+	elseif Web.Hoist(victim, w.anchor) or t > HOIST_TIME then
+		Web.Hang(victim, w.anchor, self)
+		self:Webbed(victim, now)
+	end
+end
+
+function ENT:Webbed(victim, now)
+	self.Webbing = nil
+	if EvilCrawler.Setting("eggs") ~= 0 and math.random() * 100 < EvilCrawler.Setting("egg_chance") then self.EggReady = true end
+	victim.EvilCrawlerVictim = nil
+	self:Sate(now)
+	self:Release()
+end
+
 function ENT:PonderAct(now)
 	local act = self:GetAct()
 	if not self:Awake() then
@@ -1306,10 +1367,19 @@ function ENT:PonderAct(now)
 	elseif act == ACT_STUN then
 		self.Goal = nil
 		if now >= self.StunUntil then self:Release() end
+	elseif act == ACT_DRAG and self.Webbing then
+		self.Goal = nil
+		if self.Webbing.phase == "wrap" and not self:Piloted() and self:Disturbed() then
+			EvilCrawler.Web.Abort(self:GetVictim())
+			self.Webbing = nil
+			self:StartDrag(now)
+		end
 	elseif act == ACT_DRAG then
 		self.Goal = self.Lair
 		local there = self:Reached(self.Lair) or now > self.ActDeadline
-		if there and Victim.Fighting(self:GetVictim()) then
+		if there and self:WebsIt(self:GetVictim()) then
+			self:StartWeb(now)
+		elseif there and Victim.Fighting(self:GetVictim()) then
 			self.Goal = nil
 			if self:Disturbed() then self:StartDrag(now) end
 		elseif there then
@@ -1382,6 +1452,8 @@ function ENT:UpdateAct(now)
 		self:Grapple(victim, now)
 	elseif act == ACT_SEAR then
 		if now - self:GetActStart() >= EvilCrawler.SEAR_TIME then self:Incinerate(victim) end
+	elseif self.Webbing then
+		self:Spin(victim, now)
 	else
 		self:HoldCorpse(victim, self:HoldPoint(now, FrameTime()), 8, 1)
 		if self:GetAct() == ACT_FEED then self:Feed(victim, now) end

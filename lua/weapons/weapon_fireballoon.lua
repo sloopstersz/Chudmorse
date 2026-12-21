@@ -11,6 +11,7 @@ SWEP.AdminOnly = true
 SWEP.ENT = "ent_hg_fireballoon"
 SWEP.StartBalloons = 5
 SWEP.MaxBalloons = 10
+SWEP.CanGasFill = false
 SWEP.ColourChange = false
 SWEP.FixedColour = Vector(0.05, 0.05, 0.05)
 

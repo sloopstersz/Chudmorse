@@ -1,6 +1,7 @@
 -- Water Balloons, ported to Chudmorse / Z-City TPIK (needs weapon_hg_bugbait from the gamemode).
 -- Bugbait hands with a coloured balloon in them. You get a bag of balloons; each throw uses one.
 -- Water balloons splash and put out fires (vFire too). Fire balloons (weapon_fireballoon) explode.
+-- Gas balloons (weapon_gasballoon) splash fuel that catches fire, no explosion; you fill them at gas props.
 AddCSLuaFile()
 SWEP.Base = "weapon_hg_bugbait"
 
@@ -8,7 +9,7 @@ local balloonModel = Model("models/maxofs2d/balloon_classic.mdl")
 
 SWEP.PrintName = "Water Balloons"
 SWEP.Author = "Sgt. Ownage"
-SWEP.Instructions = "A bag of water balloons. They pop on impact and put out fires.\n\nHold LMB and release to throw.\nHold RMB and release to lob it underhand.\nR to pick a new colour."
+SWEP.Instructions = "A bag of water balloons. They pop on impact and put out fires.\n\nHold LMB and release to throw.\nHold RMB and release to lob it underhand.\nR to pick a new colour.\nAim at a gas can or propane tank and hold R to fill them with gas (turns them into gas balloons)."
 SWEP.Category = "Weapons - Other"
 SWEP.Spawnable = true
 SWEP.AdminOnly = false
@@ -33,6 +34,7 @@ SWEP.MaxBalloons = 20     -- picking up more bags stacks up to this
 SWEP.ThrowCooldown = 1
 SWEP.ColourChange = true  -- R cycles the colour
 SWEP.FixedColour = nil    -- set to a Vector(0-1) to lock the colour
+SWEP.CanGasFill = true    -- hold R on a gas prop to turn these into fire balloons
 
 if CLIENT then
 	SWEP.WepSelectIcon = Material("vgui/entities/weapon_waterballoon")
@@ -50,6 +52,7 @@ function SWEP:SetupDataTables()
 	baseclass.Get("weapon_hg_bugbait").SetupDataTables(self)
 	self:NetworkVar("Vector", 0, "BalloonColour")
 	self:NetworkVar("Int", 0, "Balloons")
+	self:NetworkVar("Float", 0, "GasFill")
 end
 
 function SWEP:InitAdd()
@@ -141,6 +144,7 @@ SWEP.AnimList = {
 
 -- R: new colour (squeeze animation, little rubbery squeak)
 function SWEP:Reload()
+	if self.CanGasFill and self:GasTarget() then return end -- holding R on a gas prop fills instead
 	if not self.ColourChange or self.FixedColour then return end
 	local time = CurTime()
 	if (self.SqueezeCD or 0) > time or self.ReadyToThrow then return end
@@ -150,6 +154,123 @@ function SWEP:Reload()
 		self:SetBalloonColour(NextHue(self:GetBalloonColour()))
 		self:EmitSound("garrysmod/balloon_pop_cute.wav", 50, 180, 0.3)
 	end
+end
+
+-- ---------------------------------------------------------------------------
+-- Filling with gas: aim at a gas prop and hold R. Every water balloon you're carrying becomes a gas
+-- balloon (as many as fit in your gas balloon bag; any left over stay water balloons).
+-- ---------------------------------------------------------------------------
+ChudGasProps = ChudGasProps or {
+	"gascan", "gas_can", "propane", "butane", "canister", "gaspump", "gas_pump", "gastank", "gas_tank",
+}
+function ChudIsGasProp(ent)
+	if not IsValid(ent) or ent:IsPlayer() or ent:IsNPC() or ent:IsWeapon() then return false end
+	local model = string.lower(ent:GetModel() or "")
+	if model == "" then return false end
+	for _, word in ipairs(ChudGasProps) do
+		if string.find(model, word, 1, true) then return true end
+	end
+	return false
+end
+
+local GAS_RANGE = 90
+local GAS_TIME = 2
+local FIRE_CLASS = "weapon_gasballoon"
+
+function SWEP:GasTarget()
+	local owner = self:GetOwner()
+	if not IsValid(owner) or not owner:IsPlayer() or not owner:Alive() then return end
+	if IsValid(owner.FakeRagdoll) or IsValid(owner:GetNWEntity("FakeRagdoll")) then return end
+	if self.ReadyToThrow or self.InThrowing then return end
+	local eye = owner:EyePos()
+	local tr = util.TraceLine({ start = eye, endpos = eye + owner:GetAimVector() * GAS_RANGE, filter = { owner, self } })
+	if ChudIsGasProp(tr.Entity) then return tr.Entity end
+end
+
+-- how many gas balloons you'd get right now
+function SWEP:GasYield()
+	local have = self:GetBalloons()
+	local stored = weapons.GetStored(FIRE_CLASS)
+	local max = stored and stored.MaxBalloons or have
+	local owner = self:GetOwner()
+	local fire = IsValid(owner) and owner:GetWeapon(FIRE_CLASS)
+	local already = IsValid(fire) and (fire.GetBalloons and fire:GetBalloons() or fire.count or 0) or 0
+	return math.max(0, math.min(have, max - already)), already
+end
+
+if SERVER then
+	local function StopHiss(self)
+		if self.GasHiss then self.GasHiss:Stop() self.GasHiss = nil end
+	end
+
+	function SWEP:GasConvert(prop)
+		local owner = self:GetOwner()
+		local give = self:GasYield()
+		if give < 1 then
+			owner:EmitSound("buttons/button10.wav", 60)
+			if owner.ChatPrint then owner:ChatPrint("Your gas balloon bag is full.") end
+			return
+		end
+		local fire = owner:GetWeapon(FIRE_CLASS)
+		if IsValid(fire) then
+			fire.count = (fire.count or 0) + give
+		else
+			fire = owner:Give(FIRE_CLASS)
+			if not IsValid(fire) then return end
+			fire.count = give
+		end
+		fire:SetBalloons(fire.count)
+		prop:EmitSound("ambient/gas/steam2.wav", 70, math.random(95, 110))
+		owner:EmitSound("garrysmod/balloon_pop_cute.wav", 55, 70, 0.4)
+
+		self.count = (self.count or 0) - give
+		self:SetBalloons(math.max(0, self.count))
+		if self.count < 1 then
+			owner:SelectWeapon(FIRE_CLASS)
+			self:Remove()
+		end
+	end
+
+	function SWEP:GasThink()
+		local owner = self:GetOwner()
+		local target = IsValid(owner) and owner:IsPlayer() and owner:KeyDown(IN_RELOAD) and self:GasTarget()
+		if not target or target ~= self.GasProp then
+			self.GasProp, self.GasStart = target or nil, target and CurTime() or nil
+			if not target then
+				StopHiss(self)
+				if self:GetGasFill() ~= 0 then self:SetGasFill(0) end
+				return
+			end
+		end
+		if not self.GasHiss then
+			self.GasHiss = CreateSound(target, "ambient/gas/cannister_loop.wav")
+			self.GasHiss:PlayEx(0.5, 130)
+		end
+		local k = math.Clamp((CurTime() - self.GasStart) / GAS_TIME, 0, 1)
+		self:SetGasFill(k)
+		if k >= 1 then
+			StopHiss(self)
+			self.GasProp, self.GasStart = nil, nil
+			self:SetGasFill(0)
+			self.SqueezeCD = CurTime() + 1
+			self:GasConvert(target)
+		end
+	end
+
+	function SWEP:OnRemove() StopHiss(self) end
+	local base = baseclass.Get("weapon_hg_bugbait")
+	function SWEP:Holster(...)
+		StopHiss(self)
+		self.GasProp, self.GasStart = nil, nil
+		self:SetGasFill(0)
+		return base.Holster(self, ...)
+	end
+end
+
+function SWEP:ThinkAdd()
+	local base = baseclass.Get("weapon_hg_bugbait")
+	if base.ThinkAdd then base.ThinkAdd(self) end
+	if SERVER and self.CanGasFill then self:GasThink() end
 end
 
 if CLIENT then
@@ -167,6 +288,21 @@ if CLIENT then
 		base.DrawHUD(self)
 		draw.SimpleTextOutlined("Balloons: " .. self:GetBalloons(), "DermaDefaultBold", ScrW() * 0.5, ScrH() * 0.92,
 			color_white, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER, 1, color_black)
+
+		if not self.CanGasFill or not self:GasTarget() then return end
+		local give, already = self:GasYield()
+		local key = string.upper(input.LookupBinding("+reload") or "r")
+		local text = give > 0 and string.format("Hold %s: fill with gas  (%d water -> %d gas balloon%s)", key, give, give, give == 1 and "" or "s")
+			or "Your gas balloon bag is full"
+		local x, y = ScrW() * 0.5, ScrH() * 0.62
+		draw.SimpleTextOutlined(text, "DermaDefaultBold", x, y, color_white, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER, 1, color_black)
+		local k = self:GetGasFill()
+		if k > 0 then
+			surface.SetDrawColor(0, 0, 0, 180)
+			surface.DrawRect(x - 101, y + 11, 202, 8)
+			surface.SetDrawColor(255, 140, 40, 255)
+			surface.DrawRect(x - 100, y + 12, 200 * k, 6)
+		end
 	end
 end
 
@@ -180,6 +316,7 @@ if CLIENT then
 		local pos = data:GetOrigin()
 		local col = data:GetStart() -- balloon colour 0-1
 		local fire = data:GetFlags() == 1
+		local fuel = data:GetFlags() == 2
 		local em = ParticleEmitter(pos)
 		if not em then return end
 		for i = 1, (fire and 10 or 40) do
@@ -197,8 +334,12 @@ if CLIENT then
 				p:SetRoll(math.Rand(0, 360))
 				p:SetCollide(true)
 				p:SetBounce(0.2)
-				local w = 0.6
-				p:SetColor(150 + 105 * col.x * (1 - w), 190 + 65 * col.y * (1 - w), 255)
+				if fuel then
+					p:SetColor(255, math.random(140, 190), 40)
+				else
+					local w = 0.6
+					p:SetColor(150 + 105 * col.x * (1 - w), 190 + 65 * col.y * (1 - w), 255)
+				end
 			end
 		end
 		for i = 1, 6 do -- bits of rubber
@@ -301,7 +442,7 @@ local function BalloonBase()
 			local eff = EffectData()
 			eff:SetOrigin(pos)
 			eff:SetStart(Vector(c.r / 255, c.g / 255, c.b / 255))
-			eff:SetFlags(self.IsFire and 1 or 0)
+			eff:SetFlags(self.IsFire and 1 or self.IsFuel and 2 or 0)
 			util.Effect("chud_balloon_splash", eff, true, true)
 			if IsValid(hitEnt) and self.HitPerson then self:HitPerson(hitEnt) end
 			self:Burst(pos, data)
@@ -387,4 +528,69 @@ do
 		end
 	end
 	scripted_ents.Register(ENT, "ent_hg_fireballoon")
+end
+
+-- Gas balloon: splashes fuel that catches fire. No explosion, no blast damage.
+do
+	local ENT = BalloonBase()
+	ENT.PrintName = "Gas Balloon"
+	ENT.IsFuel = true
+	ENT.DefaultColour = Vector(1, 0.6, 0.1)
+	local IGNITE_RADIUS = 130
+	local BURN_TIME = 8
+	local FLAMES = 4
+
+	if SERVER then
+		function ENT:HitPerson(ent)
+			ent:Ignite(BURN_TIME, 0)
+			local ply = ent:IsPlayer() and ent or (hg and hg.RagdollOwner and hg.RagdollOwner(ent))
+			if IsValid(ply) and ply:IsPlayer() then
+				ply:Ignite(BURN_TIME, 0)
+				ply:ViewPunch(Angle(math.Rand(-6, -3), math.Rand(-4, 4), math.Rand(-4, 4)))
+				ply:ScreenFade(SCREENFADE.IN, Color(255, 150, 40, 120), 0.8, 0)
+			end
+		end
+
+		-- a patch of burning fuel on the floor
+		local function Flame(pos, owner)
+			local tr = util.TraceLine({ start = pos + Vector(0, 0, 16), endpos = pos - Vector(0, 0, 120), mask = MASK_SOLID_BRUSHONLY })
+			if not tr.Hit then return end
+			if CreateVFire then -- vFire installed
+				CreateVFire(game.GetWorld(), tr.HitPos, tr.HitNormal, 25, owner)
+				return
+			end
+			local fire = ents.Create("env_fire")
+			if not IsValid(fire) then return end
+			fire:SetPos(tr.HitPos)
+			fire:SetKeyValue("health", tostring(BURN_TIME))
+			fire:SetKeyValue("firesize", tostring(math.random(40, 64)))
+			fire:SetKeyValue("fireattack", "1")
+			fire:SetKeyValue("damagescale", "1")
+			fire:SetKeyValue("spawnflags", "140") -- start on, start full, delete when out
+			fire:Spawn()
+			fire:Activate()
+			fire:Fire("StartFire")
+			if IsValid(owner) then fire:SetOwner(owner) end
+			SafeRemoveEntityDelayed(fire, BURN_TIME + 2)
+		end
+
+		function ENT:Burst(pos, data)
+			sound.Play("ambient/fire/ignite.wav", pos, 75, math.random(95, 110))
+			sound.Play("ambient/water/water_splash" .. math.random(1, 3) .. ".wav", pos, 65, math.random(80, 95))
+			if data then util.Decal("BeerSplash", data.HitPos + data.HitNormal, data.HitPos - data.HitNormal) end
+			local owner = self:GetOwner()
+			Flame(pos, owner)
+			for i = 2, FLAMES do
+				local a = math.rad(i * (360 / (FLAMES - 1)) + math.random(-20, 20))
+				Flame(pos + Vector(math.cos(a), math.sin(a), 0) * math.random(30, 60), owner)
+			end
+			for _, ent in ipairs(ents.FindInSphere(pos, IGNITE_RADIUS)) do
+				if IsValid(ent) and ent ~= self and not ent:IsWeapon() and not ent:IsWorld()
+					and (ent:IsPlayer() or ent:IsNPC() or ent:GetClass() == "prop_ragdoll" or IsValid(ent:GetPhysicsObject())) then
+					ent:Ignite(BURN_TIME, 0)
+				end
+			end
+		end
+	end
+	scripted_ents.Register(ENT, "ent_hg_gasballoon")
 end

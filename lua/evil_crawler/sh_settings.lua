@@ -17,6 +17,14 @@ EvilCrawler.SETTINGS = {
 		help = "Raging crawlers, and ones being run off, fling loose props at whoever's after them" },
 	{ name = "eat_corpses", default = 1, min = 0, max = 1, label = "Eats corpses",
 		help = "Hungry crawlers drag off and eat ragdolls they find, and come back for ones they dropped" },
+	{ name = "web", default = 1, min = 0, max = 1, label = "Webs victims up",
+		help = "Instead of eating the people and NPCs it catches, it wraps them in silk and hangs them from the "
+			.. "ceiling. Corpses it scavenges are still eaten. At 0 it eats everyone like before" },
+	{ name = "web_time", default = 180, min = 0, max = 900, decimals = 0, label = "Cocoon air",
+		help = "Seconds someone hanging in a cocoon lasts before suffocating. At 0 they never do" },
+	{ name = "web_break", default = 40, min = 1, max = 200, decimals = 0, label = "Cocoon strength",
+		help = "Jump presses it takes to tear out of a cocoon from inside. Anyone else can hold use on it, "
+			.. "or shoot or burn the silk, to cut it down" },
 	{ name = "victim_voices", default = 1, min = 0, max = 1, label = "Victims cry out",
 		help = "Grabbed NPCs and players scream for help and cry out while it has them" },
 	{ name = "struggle_time", default = 3.5, min = 0.5, max = 15, decimals = 1, label = "Struggle time",
