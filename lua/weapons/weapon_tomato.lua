@@ -14,6 +14,7 @@ SWEP.AdminOnly = false
 
 SWEP.WorldModel = tomatoModel
 SWEP.ENT = "ent_hg_tomato"
+PrecacheParticleSystem("VJ_Blood_Orange")
 SWEP.timeToBoom = 5 -- skips the bugbait base looking this up from the entity (it errors if the entity isn't loaded yet)
 
 -- in the hand (bugbait rig, bone 39 = the bugbait itself, hidden and swapped for the tomato)
@@ -173,16 +174,8 @@ do
 
 		timer.Simple(0.01, function()
 			if not IsValid(self) then return end
-			-- bugbait-style goo burst, plus red juice
-			local eff = EffectData()
-			eff:SetOrigin(pos)
-			eff:SetMagnitude(0.1)
-			eff:SetScale(math.Rand(0.25, 0.65))
-			eff:SetRadius(0.1)
-			util.Effect("StriderBlood", eff)
-			local red = EffectData()
-			red:SetOrigin(pos)
-			util.Effect("BloodImpact", red)
+			-- VJ Base orange blood burst (needs VJ Base on the server/clients)
+			ParticleEffect("VJ_Blood_Orange", pos, angle_zero)
 			if data then
 				util.Decal("Blood", data.HitPos + data.HitNormal, data.HitPos - data.HitNormal)
 			end
