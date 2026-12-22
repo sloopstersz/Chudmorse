@@ -114,7 +114,7 @@ local TraitorSkillsetSubRoles = {
 	["infiltrator"] = "traitor_infiltrator",
 	["assassin"] = "traitor_assasin",
 	["chemist"] = "traitor_chemist",
-	["brawler"] = "traitor_brawler",
+	["brawler"] = "traitor_brawler", -- shown as "Professional"; the old id stays so that saved loadouts keep working
 }
 
 -- Loadout menu "Extra Ammo" add-ons -> the gun they belong to (cl_menu_traitor.lua addons)
@@ -132,6 +132,9 @@ local function ApplyTraitorLoadout(ply)
 	local skillset = loadout.skillset or "none"
 	if SERVER then ply.ChudAppliedTraitorSkillset = skillset end
 	local weaponsList = loadout.weapons or {}
+	-- Professional costs all 30 points. The menu counts them on the client, so nothing bought next to him is handed out here
+	-- either; his guns are the ones he finds in the round.
+	if skillset == "brawler" then weaponsList = {} end
 	ply.SubRole = TraitorSkillsetSubRoles[skillset] or ply.SubRole
 
 	ply.organism.stamina.max = 220
@@ -188,12 +191,6 @@ local function ApplyTraitorLoadout(ply)
 					end
 				end
 			end)
-		elseif ply.SubRole == "traitor_brawler" then
-			-- Brawler: melee only, every gun / tool in the loadout is skipped
-			local wstore = weapons.GetStored(wep)
-			if wstore and wstore.Category == "Weapons - Melee" then
-				ply:Give(wep)
-			end
 		else
 			local w = ply:Give(wep)
 			if wep == "weapon_zoraki" then
@@ -300,9 +297,12 @@ MODE.ApplyHeroLoadout = ApplyHeroLoadout
 
 MODE.SubRoles = {
 	["traitor_brawler"] = {
-		Name = "Brawler",
-		Description = "A bare-knuckle brawler. Devastating 1.85x melee. ALT + E with bare hands to choke, or from behind with a melee weapon to execute. No firearms and fragile from behind.",
-		Objective = "Use your fists and grapples to eliminate your targets.",
+		Name = "Professional",
+		Description = [[A trained killer. Devastating 1.85x melee.
+Bare hands: ALT + E behind somebody to choke him, then E for a takedown.
+Any weapon, guns too: hold ALT + E behind somebody and let go to execute him. The longer you hold it, the more gruesome it gets.
+Fragile from behind.]],
+		Objective = "Get behind your targets and take them out one by one.",
 		SpawnFunction = function(ply)
 		end,
 	},

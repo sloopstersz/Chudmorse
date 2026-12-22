@@ -70,7 +70,6 @@ end
 
 local HEAVY = 3
 local EXTRA = 0.15
-local EXEC_CD = 20		-- откат казней бравлера, сек
 
 local function costOf(ply, wep, k)
 	local per = (IsValid(wep) and wep.StaminaPrimary) or 10
@@ -606,7 +605,7 @@ local function down(ply, pos, ang, dur)
 	ply:SetEyeAngles(ang)
 	ply.illbeback = ply.illbeback or 0
 
-	if !IsValid(ply.FakeRagdoll) then hg.Fake(ply) end
+	if !IsValid(ply.FakeRagdoll) then hg.Fake(ply, nil, nil, true) end
 	ply.MH_HoldUntil = CurTime() + dur
 	ply:SetNWFloat("MH_Kill", CurTime() + dur)
 
@@ -757,6 +756,13 @@ local function finish(scene, kill)
 		-- решает организм
 		body:TakeDamageInfo(dmg)
 	end)
+
+	-- nobody walks away from an execution
+	timer.Simple(1.5, function()
+		if IsValid(victim) and victim:Alive() and victim.MH_Doom == scene and MH.FinishOff then
+			MH.FinishOff(killer, victim)
+		end
+	end)
 end
 
 hook.Add("PlayerDeath", "manhunt_kills_dead", function(ply)
@@ -773,9 +779,8 @@ hook.Add("PlayerDeath", "manhunt_kills_dead", function(ply)
 end)
 
 function MH.Play(killer, victim, name)
-	-- подроль traitor_brawler определяется в аддоне judge, казни доступны только ей
-	if killer.SubRole != "traitor_brawler" then return false, "only the brawler can do executions" end
-	if (killer.MH_ExecCD or 0) > CurTime() then return false, "execution is on cooldown (" .. math.ceil(killer.MH_ExecCD - CurTime()) .. "s)" end
+	-- who may do it and the cooldown: sv_chud_professional.lua
+	if MH.MayExecute and !MH.MayExecute(killer) then return false, "only the Professional can do executions" end
 
 	local k = MH.Kills[name]
 	if !k then return false, "no such kill: " .. tostring(name) end
@@ -833,6 +838,7 @@ function MH.Play(killer, victim, name)
 
 	live[killer] = scene
 	live[victim] = scene
+	victim.MH_Doom = scene
 	drain(killer, cost)
 
 	timer.Create(scene.timers[1], k.hit, 1, function()
@@ -876,9 +882,12 @@ function MH.Play(killer, victim, name)
 	ka:HitsAt(marks, function(_, swing, bone, ev) thud(scene, swing, bone, ev) end)
 	if k.cloth then ka:ClothAt(k.cloth, function() rustle(scene) end) end
 
-	killer.MH_ExecCD = CurTime() + EXEC_CD
-
 	return true
+end
+
+function MH.CanAfford(ply, name)
+	local k, have = MH.Kills[name], stamina(ply)
+	return k != nil and (!have or costOf(ply, ply:GetActiveWeapon(), k) <= have)
 end
 
 local function pick(ply, want)
@@ -925,7 +934,6 @@ local function pick(ply, want)
 	return set[random(#set)]
 end
 
--- способность Бравлера в judge вызывает MH.PickKill
 MH.PickKill = pick
 
 local function aimAt(ply)
@@ -953,8 +961,9 @@ local function aimAt(ply)
 	return best
 end
 
+-- debug, admins only: players hold ALT + E (sv_chud_professional.lua)
 concommand.Add("mh_kill", function(ply, _, args)
-	if !IsValid(ply) or !ply:Alive() then return end
+	if !IsValid(ply) or !ply:Alive() or !ply:IsAdmin() then return end
 
 	local w = ply:GetActiveWeapon()
 	local cls = IsValid(w) and w:GetClass() or ""

@@ -158,7 +158,7 @@ local RoleConfigs = {
             ["damned"] = {cost = 30, name = "Damned", desc = "You start with nothing."},
             ["chemist"] = {cost = 10, name = "Chemist", desc = "Detect chemicals in the air."},
             ["fox"] = {cost = 5, name = "Technician", desc = "Scan and activate map traps through the radial menu."},
-            ["brawler"] = {cost = 30, name = "Brawler", desc = "Devastating 1.85x melee. ALT + E with bare hands to choke, or from behind with a melee weapon to execute. No firearms and fragile from behind.", meleeOnly = true}
+            ["brawler"] = {cost = 30, name = "Professional", desc = "Devastating 1.85x melee. ALT + E with bare hands from behind to choke, then E for a takedown. Hold ALT + E from behind with any melee weapon or gun to execute. Fragile from behind."}
   },
         items = {
 		    ["weapon_pm9"] = {cost = 12, name = "PM9 Evil Gun"},

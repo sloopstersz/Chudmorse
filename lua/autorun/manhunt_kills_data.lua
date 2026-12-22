@@ -29,7 +29,7 @@ MH.ByWeapon = {
 	["weapon_bat"] = { "Bat", "BlackJack" },
 	["weapon_buck200knife"] = { "Knife" },
 	["weapon_chair_leg"] = { "Bat", "BlackJack" },
-	["weapon_gymnasticstick"] = { "Bat" },
+	["weapon_gymnasticstick"] = { "BlackJack" },
 	["weapon_hammer"] = { "Hammer" },
 	["weapon_hatchet"] = { "Hammer", "IceAxe" },
 	["weapon_hg_axe"] = { "Hammer" },
@@ -39,11 +39,11 @@ MH.ByWeapon = {
 	["weapon_hg_glassshard"] = { "Knife" },
 	["weapon_hg_glassshard_taped"] = { "Knife" },
 	["weapon_hg_machete"] = { "Cleaver" },
-	["weapon_hg_stunstick"] = { "Crowbar" },
-	["weapon_hg_tonfa"] = { "Bat" },
+	["weapon_hg_stunstick"] = { "BlackJack" },
+	["weapon_hg_tonfa"] = { "BlackJack" },
 	["weapon_leadpipe"] = { "Bat", "BlackJack" },
 	["weapon_melee"] = { "Knife" },
-	["weapon_pan"] = { "Cleaver" },
+	["weapon_pan"] = { "BlackJack", "Hammer" },
 	["weapon_pocketknife"] = { "Knife" },
 	["weapon_sogknife"] = { "Knife" },
 	["weapon_table_leg"] = { "Bat", "BlackJack" },
@@ -53,7 +53,10 @@ MH.ByWeapon = {
 	["weapon_brick"] = { "Hammer"},
 	["weapon_tpik_microphone"] = { "Hammer"},
 	["weapon_wirebat"] = { "Bat", "BlackJack" },
-	
+	["weapon_metalbat"] = { "Bat", "BlackJack" },
+	["weapon_combatknife"] = { "Knife" },
+	["weapon_hg_nunchuks"] = { "BlackJack" },
+	["weapon_tungsten"] = { "Hammer" },
 }
 
 MH.KillsFor = {
